@@ -3,8 +3,11 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/db"
+	"github.com/AryaaaSahu01/Screen-Track/server/internal/identity"
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/store"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -61,7 +64,7 @@ func listWorkSpaces(r *http.Request, q *db.Queries, _ db.BindSessionRow) (respon
 	if err != nil {
 		return response{}, err
 	}
-	rows, err := q.ListWorkSpaces(r.Context(), dbb.ListWorkSpacesParams{AfterID: after, PageSize: size + 1})
+	rows, err := q.ListWorkSpaces(r.Context(), db.ListWorkSpacesParams{AfterID: after, PageSize: size + 1})
 	if err != nil {
 		return response{}, err
 	}
@@ -86,7 +89,7 @@ func (s *Server) createWorkspace(r *http.Request, q *db.Queries, _ db.BindSessio
 	}
 	name, zone, err := workspaceLabel(body.Name, body.TimeZone)
 	if err != nil {
-		return response
+		return response{}, err
 	}
 	ctx := r.Context()
 	id, err := q.CreateBusiness(ctx, db.CreateBusinessParams{
@@ -265,5 +268,160 @@ func createInvitation(r *http.Request, q *db.Queries, a db.BindSessionRow, w db.
 		Email string `json:"email"`
 		Role  string `json:"role"`
 		Token string `json:"token"`
-	}]
+	}](r)
+	if err != nil {
+		return response{}, err
+	}
+	email, valid := identity.NormalizeEmail(body.Email)
+	hash := identity.Hashtoken(body.Token)
+	if !valid || !isMemberRole(body.Role) || hash == nil {
+		return response{}, invalid("Provide a valid email, membership role and 32-byte random invitation token.")
+	}
+	row, err := q.PutInvitation(r.Context(), db.PutInvitationParams{WorkspaceID: w.ID, Email: email, Role: body.Role, TokenHash: hash})
+	if err != nil {
+		return response{}, err
+	}
+	return jsonResponse(http.StatusCreated, row), nil
+}
+
+func cancelInvitation(r *http.Request, q *db.Queries, a db.BindSessionRow, w db.GetWorkspaceRow) (response, error) {
+	if err := isElevatedOwner(w, a); err != nil {
+		return response{}, err
+	}
+	id, err := parseID(r.PathValue("invitation"))
+	if err != nil {
+		return response{}, err
+	}
+	ctx := r.Context()
+	n, err := q.RevokeInvitation(ctx, db.RevokeInvitationParams{WorkspaceID: w.ID, ID: id})
+	if err == nil && n != 0 {
+		err = audit(ctx, q, w.ID, "invitation.revoked", id)
+	}
+	return noContent(), err
+}
+
+func (s *Server) acceptInvitation(r *http.Request, q *db.Queries, _ db.BindSessionRow) (response, error) {
+	body, err := readJSON[struct{
+		Token string `json:"token"`
+	}](r)
+	if err != nil {
+		return response{}, err
+	}
+	hash := identity.HashToken(body.Token)
+	if hash == nil {
+		return response{}, notFound()
+	}
+	ctx := r.Context()
+	id, err := q.AcceptInvitation(ctx, db.AcceptInvitationParams{TokenHash: hash, MemberLimit: s.cfg.MemberLimit})
+	if err != nil {
+		return response{}, err
+	}
+	return workspaceResponse(ctx, q, id, http.StatusOK)
+}
+
+func setAssignment(add bool) tenantEndpoint {
+	return func(r *http.Request, q *db.Queries, a db.BindSessionRow, w db.GetWorkspaceRow) (response, error) {
+		if err := isElevatedOwner(w, a); err != nil {
+			return response{}, err
+		}
+		reviewer, err := parseID(r.PathValue("reviewer"))
+		if err != nil {
+			return response{}, err
+		}
+		subject, err := parseID(r.PathValue("member"))
+		if err != nil {
+			return response{}, err
+		}
+		if reviewer == w.OwnerID || reviewer == subject {
+			return response{},  invalid("Use an active reviewer and a different active member")
+		}
+		ctx := r.Context()
+		var changed int64
+		action := "review_scope.removed"
+		if add {
+			m, err := activeMembership(ctx, q, w.ID, reviewer)
+			if err != nil {
+				return response{}, err
+			}
+			if m.Role != "reviewer" {
+				return response{}, conflict("reviewer_required", "The account needs the role before it can be assigned.")
+			}
+			if _, err := activeMembership(ctx, q, w.ID, subject); err != nil {
+				return response{}, err
+			}
+			action = "review_scope.assigned"
+			changed, err = q.UpsertAssignment(ctx, db.UpsertAssignmentParams{WorkspaceID: w.ID, ReviewerID: reviewer, SubjectID: subject})
+			if err != nil {
+				return response{}, err
+			} 
+		} else {
+			changed, err = q.RemoveAssignment(ctx, db.RemoveAssignmentParams{WorkspaceID: w.ID, ReviewerID: reviewer, SubjectID: subject})
+			if err != nil {
+				return response{}, err
+			}
+		}
+		if changed != 0 {
+			err = q.AppendReviewAuditEvent(ctx, db.AppendAuditEventParams{
+				WorkspaceID: w.ID, Action: action, TargetID: reviewer, SubjectID: subject, 
+			})
+		}
+		return noContent(), err
+	}
+}
+
+func listAssignments(r *http.Request, q *db.Queries, _ db.BindSessionRow, w db.GetWorkspaceRow) (response, error) {
+	if err := isBusiness(w); err != nil {
+		return response{}, err
+	}
+	if w.Role != "owner" && w.Role != "reviewer" {
+		return response{}, forbidden()
+	}
+	size, err := pageSize(r)
+	if err != nil {
+		return response{}, err
+	}
+	params := db.ListAssignmentsParams{WorkspaceID: w.ID, PageSize: size + 1}
+	if cursor := r.URL.Query().Get("cursor"); cursor != "" {
+		left, right, ok := strings.Cut(cursor, ".")
+		if !ok {
+			return response{}, invalid("Use a cursor from the preceding page.")
+		}
+		if params.AfterReviewer, err = parseID(left); err != nil {
+			return response{}, err
+		}
+		if params.AfterSubject, err = parseID(); err != nil {
+			return response{}, err
+		}
+	}
+	rows, err := q.ListAssignments(r.Context(), params)
+	if err != nil {
+		return response{}, err
+	}
+	return  jsonResponse(http.StatusOK, makePage(rows, size, func(row db.ListAssignmentsRow) string {
+		return row.ReviewerID.String() + "." + row.SubjectID.String()
+	})), nil
+}
+
+func getTransfer(r *http.Request, q *db.Queries, _ db.BindSessionRow, w db.GetWorkspaceRow) (response, error) {
+	if err := isBusiness(w); err != nil {
+		return response{}, err
+	}
+	transfer, err : q.GetTransfer(r.Content(), w.ID)
+	if err != nil {
+		return response{}, err
+	}
+	return jsonResponse(http.StatusOK, transfer), nil
+}
+
+func requestTransfer(r *http.Request, q *db.Queries, a db.BindSessionRow, w db.GetWorkspaceRow) (response, error) {
+	if err := isElevatedOwner(w, a); err != nil {
+		return response{}, err
+	}
+	body, err := readJSON[struct{
+		AccountID stirng `json:"account_id"`
+	}](r)
+	if err != nil {
+		return response{}, err
+	}
+	target, err := parseID()
 }
