@@ -1,0 +1,111 @@
+{
+  "realm": "screen-track",
+  "displayName": "Track My Screen",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "bruteForceProtected": true,
+  "browserFlow": "screen-track-browser",
+  "clients": [
+    {
+      "clientId": "screen-track-local",
+      "name": "Track My Screen",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "clientAuthenticatorType": "client-secret",
+      "publicClient": false,
+      "secret": "screen-track-local-oidc",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["http://localhost:5173/api/v1/auth/callback"],
+      "defaultClientScopes": ["basic", "profile", "email", "acr"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "owner",
+      "email": "owner@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Local",
+      "lastName": "Owner",
+      "credentials": [{"type": "password", "value": "ScreenTrackLocal-2026!", "temporary": false}]
+    },
+    {
+      "username": "member",
+      "email": "member@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Local",
+      "lastName": "Member",
+      "credentials": [{"type": "password", "value": "ScreenTrackLocal-2026!", "temporary": false}]
+    }
+  ],
+  "authenticatorConfig": [
+    {"alias": "screen-track-password-level", "config": {"loa-condition-level": "1", "loa-max-age": "36000"}},
+    {"alias": "screen-track-otp-level", "config": {"loa-condition-level": "2", "loa-max-age": "0"}}
+  ],
+  "authenticationFlows": [
+    {
+      "alias": "screen-track-browser",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticator": "auth-cookie", "authenticatorFlow": false, "requirement": "ALTERNATIVE", "priority": 10},
+        {"flowAlias": "screen-track-forms", "authenticatorFlow": true, "requirement": "ALTERNATIVE", "priority": 20}
+      ]
+    },
+    {
+      "alias": "screen-track-forms",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {"flowAlias": "screen-track-password", "authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 10},
+        {"flowAlias": "screen-track-otp", "authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 20}
+      ]
+    },
+    {
+      "alias": "screen-track-password",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "screen-track-password-level",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10
+        },
+        {"authenticator": "auth-username-password-form", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 20}
+      ]
+    },
+    {
+      "alias": "screen-track-otp",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "screen-track-otp-level",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10
+        },
+        {"authenticator": "auth-otp-form", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 20}
+      ]
+    }
+  ]
+}

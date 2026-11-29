@@ -1,0 +1,11 @@
+*
+!Dockerfile
+!go.mod
+!go.sum
+!cmd/
+!cmd/**
+!db/
+!db/migrations/
+!db/migrations/**
+!internal/
+!internal/**
