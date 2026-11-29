@@ -7,10 +7,7 @@ function App() {
   return (
     <main className="app">
       <header className="page-header">
-        <div>
-          <p className="muted">Capture foundation · C0A</p>
-          <h1>Track My Screen</h1>
-        </div>
+        <h1>Track My Screen</h1>
         <ApiStatus/>
       </header>
       <CapturePreview/>

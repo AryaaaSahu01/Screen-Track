@@ -67,7 +67,7 @@ export function CapturePreview() {
     return (
         <section className="panel" aria-labelledby="capture-heading">
             <h2 id="capture-heading">Screen Preview</h2>
-            <p>Choose a screen, window or tab. This checkpoint previews it locally.</p>
+            <p>Choose a screen, window or tab to preview.</p>
             <div className="actions">
                 <button type="button" onClick={startPreview} disabled={phase !== 'idle'}>
                     {phase === 'choosing' ? 'Choose a source in the browser' : 'Choose a screen'}
@@ -79,7 +79,7 @@ export function CapturePreview() {
             <p role = "status"> Preview: {phase}</p>
             {error && <p role="alert">{error}</p>}
             <video ref={videoRef} autoPlay muted playsInline aria-label="Selected screen preview" />
-            <p className="muted">Preview only. </p>
+            <p className="muted">Screen previews stay on this device. </p>
         </section>
     )
 }

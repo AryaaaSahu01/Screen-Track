@@ -15,6 +15,19 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.12-bookworm
+        env:
+          POSTGRES_DB: screen_track_test
+          POSTGRES_PASSWORD: ci-bootstrap-password
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d screen_track_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     defaults:
       run: 
         working-directory: server
@@ -24,8 +37,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: server/go.mod
-          cache: false
+          go-version: '1.26.x' 
+          cache-dependency-path: server/go.sum
       - name: Check Go formatting
         run: |
           if [ -n "$(gofmt -l .)" ]; then
@@ -33,8 +46,17 @@ jobs:
             exit 1
           fi
       - run: go vet ./...
-      - run: go test ./...
-      - run: go build ./cmd/api
+      - name: Bootstrap isolated PostgreSQL roles
+        run: |
+          docker exec -i ${{ job.service.postgres.id}}
+            env SCREEN_TRACK_OWNER_PASSWORD=ci-schema-password SCREEN_TRACK_APP_PASSWORD=ci-api-password \
+            psql -X -v ON_ERROR_STOP=1 -U postgres -d screen_track_test < db/bootstrap.sql
+      - name: Run backend tests with PostgreSQL
+        env:
+          INTEGRATION_OWNER_DATABASE_URL: postgres://screen_track_owner:ci-schema-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/screen_track_test?sslmode=disable
+          INTEGRATION_APP_DATABASE_URL: postgres://screen_track_app:ci-api-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/screen_track_test?sslmode=disable
+      - run: go test -race -count=1 ./...
+      - run: go build ./...
 
   frontend: 
     strategy:
@@ -58,5 +80,5 @@ jobs:
       - run: npm run check
       - name: Report dependency advisories
         if: matrix.os == 'ubuntu-latest'
-        continue-on-error: true # Reports teh documented upstream picomatch
+        continue-on-error: true # Reports the documented upstream picomatch
         run: npm audit --audit-level=high
