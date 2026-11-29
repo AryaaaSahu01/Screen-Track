@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/db"
@@ -45,7 +47,7 @@ func viewCapture(row db.ScreenTrackRecording, expires time.Time) captureView {
 }
 
 type captureInput struct {
-	CaptureID       string `json"capture_id"`
+	CaptureID       string `json:"capture_id"`
 	PreviousCapture string `json:"previous_capture_id"`
 	Mode            string `json:"mode"`
 	MaxActiveMS     int64  `json:"max_active_ms"`
@@ -85,7 +87,7 @@ func (s *Server) acquireCapture(r *http.Request, q *db.Queries, a db.BindSession
 	if err != nil {
 		return response{}, err
 	}
-	row, err := q.GetRecordings(ctx, db.GetRecordingsParams{WorkspaceID: w.ID, ID: id})
+	row, err := q.GetRecording(ctx, db.GetRecordingParams{WorkspaceID: w.ID, ID: id})
 	exists := err == nil
 	if err != nil && !store.IsMissing(err) {
 		return response{}, err
@@ -111,7 +113,7 @@ func (s *Server) acquireCapture(r *http.Request, q *db.Queries, a db.BindSession
 			return response{}, staleCapture()
 		}
 		if previous != row.CaptureID {
-			return response{}, staleCatpure()
+			return response{}, staleCapture()
 		}
 	} else {
 		if previous.Valid {
@@ -182,7 +184,7 @@ func (s *Server) requireRecordingBudget(ctx context.Context, q *db.Queries, work
 	}
 }
 
-func (s *Server) putCaputreLease(ctx context.Context, q *db.Queries, row db.ScreenTrackRecording, now time.Time, status int) (response, error) {
+func (s *Server) putCaptureLease(ctx context.Context, q *db.Queries, row db.ScreenTrackRecording, now time.Time, status int) (response, error) {
 	expires := now.Add(s.cfg.CaptureLeaseTTL)
 	if expires.After(row.ReservedUntil.Time) {
 		expires = row.ReservedUntil.Time
@@ -194,4 +196,288 @@ func (s *Server) putCaputreLease(ctx context.Context, q *db.Queries, row db.Scre
 		return response{}, err
 	}
 	return jsonResponse(status, viewCapture(row, lease.ExpiresAt.Time)), nil
+}
+
+func (s *Server) renewCapture(r *http.Request, q *db.Queries, a db.BindSessionRow, w db.GetWorkspaceRow) (response, error) {
+	if err := isBusiness(w); err != nil {
+		return response{}, err
+	}
+	id, err := parseID(r.PathValue("recording"))
+	if err != nil {
+		return response{}, err
+	}
+	body, err := readJSON[struct {
+		CaptureID string `json:"capture_id"`
+	}](r)
+	if err != nil {
+		return response{}, err
+	}
+	capture, err := parseID(body.CaptureID)
+	if err != nil {
+		return response{}, err
+	}
+	ctx := r.Context()
+	now, err := captureClock(ctx, q, a.ID)
+	if err != nil {
+		return response{}, err
+	}
+	row, err := q.GetRecording(ctx, db.GetRecordingParams{WorkspaceID: w.ID, ID: id})
+	if err != nil {
+		return response{}, err
+	}
+	if row.AccountID != a.ID {
+		return response{}, notFound()
+	}
+	if row.Status != "open" || row.CaptureID != capture {
+		return response{}, staleCapture()
+	}
+	if !row.ReservedUntil.Time.After(now) {
+		return response{}, reservationExpired()
+	}
+	lease, err := q.GetLease(ctx)
+	if err != nil && !store.IsMissing(err) {
+		return response{}, err
+	}
+	if !sameLiveLease(lease, w.ID, id, capture, now) {
+		return response{}, staleCapture()
+	}
+	return s.putCaptureLease(ctx, q, row, now, http.StatusOK)
+}
+
+func finishRecording(r *http.Request, q *db.Queries, a db.BindSessionRow, w db.GetWorkspaceRow) (response, error) {
+	if err := isBusiness(w); err != nil {
+		return response{}, err
+	}
+	id, err := parseID(r.PathValue("recording"))
+	if err != nil {
+		return response{}, err
+	}
+	body, err := readJSON[struct {
+		CaptureID string `json:"capture_id"`
+		Status    string `json:"status"`
+		ActiveMS  *int64 `json:"active_ms"`
+	}](r)
+	if err != nil {
+		return response{}, err
+	}
+	capture, err := parseID(body.CaptureID)
+	if err != nil {
+		return response{}, err
+	}
+	var active pgtype.Int8
+	switch body.Status {
+	case "local_finalized":
+		if body.ActiveMS == nil || *body.ActiveMS <= 0 {
+			return response{}, invalid("Provide a positive active_ms after finalizing a capture locally.")
+		}
+		active = pgtype.Int8{Int64: *body.ActiveMS, Valid: true}
+	case "abandoned":
+		if body.ActiveMS != nil {
+			return response{}, invalid("Omit active_ms for an abandoned recording.")
+		}
+	default:
+		return response{}, invalid("Use local_finalized or abandoned for status")
+	}
+	ctx := r.Context()
+	now, err := captureClock(ctx, q, a.ID)
+	if err != nil {
+		return response{}, err
+	}
+	row, err := q.GetRecording(ctx, db.GetRecordingParams{WorkspaceID: w.ID, ID: id})
+	if err != nil {
+		return response{}, err
+	}
+	if row.AccountID != a.ID {
+		return response{}, notFound()
+	}
+	if capture != row.CaptureID {
+		return response{}, staleCapture()
+	}
+	if row.Status != "open" {
+		if row.Status == body.Status && row.ActiveMs == active {
+			return jsonResponse(http.StatusOK, viewRecording(row)), nil
+		}
+		return response{}, conflict("recording_closed", "This recording was already close with a different outcome.")
+	}
+	if active.Valid && !row.ReservedUntil.Time.After(now) {
+		return response{}, reservationExpired()
+	}
+	if active.Valid && active.Int64 > row.MaxActiveMs {
+		return response{}, conflict("duration_limit", "Reported active time exceeds the original reservation.")
+	}
+	row, err = q.CloseRecording(ctx, db.CloseRecordingParams{
+		WorkspaceID: w.ID, ID: id, Status: body.Status, ClosedAt: stamp(now), ActiveMs: active,
+	})
+	if err != nil {
+		return response{}, err
+	}
+	if err = q.RemoveMatchingLease(ctx, db.RemoveMatchingLeaseParams{
+		WorkspaceID: w.ID, RecordingID: id, CaptureID: capture,
+	}); err != nil {
+		return response{}, err
+	}
+	return jsonResponse(http.StatusOK, viewRecording(row)), nil
+}
+
+func staleCapture() error {
+	return conflict("capture_stale", "This capture ID no longer holds an active lease for the recording.")
+}
+
+func reservationExpired() error {
+	return conflict("reservation_expired", "The server reservation expired. Keep any saved file available on its device.")
+}
+
+func getRecording(r *http.Request, q *db.Queries, _ db.BindSessionRow, w db.GetWorkspaceRow) (response, error) {
+	if err := isBusiness(w); err != nil {
+		return response{}, err
+	}
+	id, err := parseID(r.PathValue("recording"))
+	if err != nil {
+		return response{}, err
+	}
+	row, err := q.GetRecording(r.Context(), db.GetRecordingParams{WorkspaceID: w.ID, ID: id})
+	if err != nil {
+		return response{}, err
+	}
+	return jsonResponse(http.StatusOK, viewRecording(row)), nil
+}
+
+func listRecordings(r *http.Request, q *db.Queries, _ db.BindSessionRow, w db.GetWorkspaceRow) (response, error) {
+	if err := isBusiness(w); err != nil {
+		return response{}, err
+	}
+	size, err := pageSize(r)
+	if err != nil {
+		return response{}, err
+	}
+	params := db.ListRecordingsParams{WorkspaceID: w.ID, TimeZone: w.TimeZone, PageSize: size + 1}
+	month, day := r.URL.Query().Get("month"), r.URL.Query().Get("date")
+	if month != "" && day != "" {
+		return response{}, invalid("Use eithe month or date for the recording list.")
+	}
+	if month != "" || day != "" {
+		loc, err := location(w.TimeZone)
+		if err != nil {
+			return response{}, err
+		}
+		input, layout := month, "2006-01"
+		if day != "" {
+			input, layout = day, "2006-01-02"
+		}
+		from, to, err := window(input, layout, loc, time.Now())
+		if err != nil {
+			return response{}, err
+		}
+		params.FromTime, params.ToTime = stamp(from), stamp(to)
+	}
+	if encoded := r.URL.Query().Get("cursor"); encoded != "" {
+		at, id, err := readRecordingCursor(encoded)
+		if err != nil {
+			return response{}, err
+		}
+		params.BeforeTime, params.BeforeID = stamp(at), id
+	}
+	rows, err := q.ListRecordings(r.Context(), params)
+	if err != nil {
+		return response{}, err
+	}
+	items := make([]recordingView, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, recordingView{
+			ID: row.ID, WorkspaceID: row.WorkspaceID, AccountID: row.AccountID, Mode: row.Mode,
+			Status: row.Status, StartedAt: row.StartedAt, ActiveMS: row.ActiveMs, ClosedAt: row.ClosedAt,
+		})
+	}
+	return jsonResponse(http.StatusOK, makePage(items, size, recordingCursor)), nil
+}
+
+func recordingCursor(row recordingView) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(row.StartedAt.Time.UTC().Format(time.RFC3339Nano) + "/" + row.ID.String()))
+}
+
+func readRecordingCursor(cursor string) (time.Time, pgtype.UUID, error) {
+	problem := invalid("Use a cursor from the preceding page.")
+	if len(cursor) > 128 {
+		return time.Time{}, pgtype.UUID{}, problem
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
+	if err != nil {
+		return time.Time{}, pgtype.UUID{}, problem
+	}
+	left, right, ok := strings.Cut(string(raw), "/")
+	if !ok {
+		return time.Time{}, pgtype.UUID{}, problem
+	}
+	at, err := time.Parse(time.RFC3339Nano, left)
+	if err != nil || at.Year() < 2000 || at.Year() > 9999 {
+		return time.Time{}, pgtype.UUID{}, problem
+	}
+	id, err := parseID(right)
+	return at, id, err
+}
+
+func recordingCalendar(r *http.Request, q *db.Queries, _ db.BindSessionRow, w db.GetWorkspaceRow) (response, error) {
+	if err := isBusiness(w); err != nil {
+		return response{}, err
+	}
+	loc, err := location(w.TimeZone)
+	if err != nil {
+		return response{}, err
+	}
+	from, to, err := window(r.URL.Query().Get("month"), "2006-01", loc, time.Now())
+	if err != nil {
+		return response{}, err
+	}
+	items, err := q.recordingCalendar(r.Context(), db.recordingCalendarParams{
+		WorkspaceID: w.ID, TimeZone: w.TimeZone, FromTime: stamp(from), ToTime: stamp(to),
+	})
+	if err != nil {
+		return response{}, err
+	}
+	return jsonResponse(http.StatusOK, struct {
+		Month    string                    `json:"month"`
+		TimeZone string                    `json:"time_zone"`
+		Days     []db.RecordingCalendarRow `json:"days"`
+	}{from.Format("2006-01"), w.TimeZone, items}), nil
+}
+
+func (s *Server) workspaceUsage(r *http.Request, q *db.Queries, _ db.BindSessionRow, w db.GetWorkspaceRow) (response, error) {
+	if err := isAdmin(w); err != nil {
+		return response{}, err
+	}
+	from, to, err := window(r.URL.Query().Get("month"), "2006-01", time.UTC, time.Now())
+	if err != nil {
+		return response{}, err
+	}
+	usage, err := q.WorkspaceUsage(r.Context(), db.WorkspaceUsageParams{
+		WorkspaceID: w.ID, FromTime: stamp(from), ToTime: stamp(to),
+	})
+	if err != nil {
+		return response{}, err
+	}
+	return jsonResponse(http.StatusOK, struct {
+		db.WorkspaceUsageRow
+		Month        string `json:"month"`
+		LimitMS      int64  `json:"monthly_limit_ms"`
+		SessionMaxMs int64  `json:"session_limit_ms"`
+	}{usage, from.Format("2006-01"), s.cfg.MonthlyActiveLimitMS, s.cfg.MaxSessionActiveMS}), nil
+}
+
+func window(input, layout string, zone *time.Location, now time.Time) (time.Time, time.Time, error) {
+	if input == "" {
+		input = now.In(zone).Format(layout)
+	}
+	//The wall clock label uses UTC for time. Sql compares local clock labels
+	//precisely and uses the surrounding utc range for index lookup.
+	from, err := time.Parse(layout, input)
+	if err != nil || from.Format(layout) != input || from.Year() < 2000 || from.Year() > 9998 {
+		return time.Time{}, time.Time{}, invalid("Use YYYY-MM for a month or YYYY-MM-DD for a date.")
+	}
+	var to time.Time
+	if layout == "2006-01" {
+		to = from.AddDate(0, 1, 0)
+	} else {
+		to = from.AddDate(0, 0, 1)
+	}
+	return from, to, nil
 }
