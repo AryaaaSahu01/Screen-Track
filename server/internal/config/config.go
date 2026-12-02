@@ -159,7 +159,7 @@ func Production() (bool, error) {
 func DatabaseURL(key, expectedUser string, production bool) (string, error) {
 	raw := strings.TrimSpace(os.Getenv(key))
 	u, err := url.Parse(raw)
-	if err != nil || u == nil || (u.Scheme != "postgres" && u.Scheme != "postgreqsql") ||
+	if err != nil || u == nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") ||
 		u.User == nil || u.Hostname() == "" || u.Path == "" || u.Path == "/" {
 		return "", fmt.Errorf("%s must be an explicit PostgreSQL URL", key)
 	}
@@ -168,7 +168,7 @@ func DatabaseURL(key, expectedUser string, production bool) (string, error) {
 		return "", fmt.Errorf("%smust supply the %s role and its password", key, expectedUser)
 	}
 	parsed, err := pgx.ParseConfig(raw)
-	if err != nil || parsed.User != expectedUser || !ok || password == "" {
+	if err != nil || parsed.User != expectedUser || parsed.Password == "" || parsed.Database == "" {
 		return "", fmt.Errorf("%s contains invalid PostgreSQL connection settings", key)
 	}
 	if production {

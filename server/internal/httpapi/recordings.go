@@ -27,7 +27,7 @@ type recordingView struct {
 func viewRecording(row db.ScreenTrackRecording) recordingView {
 	return recordingView{
 		ID: row.ID, WorkspaceID: row.WorkspaceID, AccountID: row.AccountID, Mode: row.Mode,
-		Status: row.Status, StartedAt: row.StartedAt, ActiveMS: row.ActiveMS, ClosedAt: row.ClosedAt,
+		Status: row.Status, StartedAt: row.StartedAt, ActiveMS: row.ActiveMs, ClosedAt: row.ClosedAt,
 	}
 }
 
@@ -42,7 +42,7 @@ type captureView struct {
 func viewCapture(row db.ScreenTrackRecording, expires time.Time) captureView {
 	return captureView{
 		Recording: viewRecording(row), CaptureID: row.CaptureID.String(), LeaseUntil: expires.UTC(),
-		ReservedUntil: row.ReservedUntil.Time.UTC(), MaxActiveMS: row.MaxActiveMS,
+		ReservedUntil: row.ReservedUntil.Time.UTC(), MaxActiveMS: row.MaxActiveMs,
 	}
 }
 
@@ -76,7 +76,7 @@ func (s *Server) acquireCapture(r *http.Request, q *db.Queries, a db.BindSession
 			return response{}, err
 		}
 		if capture == previous {
-			return response{}, err
+			return response{}, invalid("Choose a new capture ID when resuming.")
 		}
 	}
 	if (body.Mode != "fast" && body.Mode != "screenshots" && body.Mode != "both") || body.MaxActiveMS <= 0 {
@@ -100,7 +100,7 @@ func (s *Server) acquireCapture(r *http.Request, q *db.Queries, a db.BindSession
 		if row.AccountID != a.ID {
 			return response{}, notFound()
 		}
-		if row.Status != "open" || row.Mode != body.Mode || row.MaxActiveMS != body.MaxActiveMS {
+		if row.Status != "open" || row.Mode != body.Mode || row.MaxActiveMs != body.MaxActiveMS {
 			return response{}, conflict("recording_conflict", "The recording is closedor its original settings differ.")
 		}
 		if !row.ReservedUntil.Time.After(now) {
@@ -142,7 +142,7 @@ func (s *Server) acquireCapture(r *http.Request, q *db.Queries, a db.BindSession
 		status = http.StatusCreated
 		row, err = q.StartRecording(ctx, db.StartRecordingParams{
 			WorkspaceID: w.ID, ID: id, CaptureID: capture, Mode: body.Mode, StartedAt: stamp(now),
-			ReservedUntil: stamp(now.Add(s.cfg.ReservationTTL)), MaxActiveMS: body.MaxActiveMS,
+			ReservedUntil: stamp(now.Add(s.cfg.ReservationTTL)), MaxActiveMs: body.MaxActiveMS,
 		})
 	}
 	if err != nil {
@@ -428,7 +428,7 @@ func recordingCalendar(r *http.Request, q *db.Queries, _ db.BindSessionRow, w db
 	if err != nil {
 		return response{}, err
 	}
-	items, err := q.recordingCalendar(r.Context(), db.recordingCalendarParams{
+	items, err := q.RecordingCalendar(r.Context(), db.RecordingCalendarParams{
 		WorkspaceID: w.ID, TimeZone: w.TimeZone, FromTime: stamp(from), ToTime: stamp(to),
 	})
 	if err != nil {

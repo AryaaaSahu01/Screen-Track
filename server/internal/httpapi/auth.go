@@ -35,7 +35,7 @@ func (s *Server) readCookie(r *http.Request, name string) string {
 }
 
 func (s *Server) sessionHash(r *http.Request) []byte {
-	return identity.Hashtoken(s.readCookie(r, "screen_track_session"))
+	return identity.HashToken(s.readCookie(r, "screen_track_session"))
 }
 
 func needElevation(a db.BindSessionRow) error {
@@ -59,7 +59,7 @@ func (s *Server) stepUp(r *http.Request) (response, error) {
 	}
 	actor, err := s.db.Queries.SessionActor(r.Context(), digest)
 	if store.IsMissing(err) {
-		return response{}, err
+		return response{}, unauthenticated()
 	}
 	if err != nil {
 		return response{}, err
@@ -74,7 +74,7 @@ func (s *Server) beginFlow(r *http.Request, prior []byte) (response, error) {
 	state, browser := identity.NewToken(), identity.NewToken()
 	verifier, nonce := identity.FlowSecrets(state, browser)
 	err := s.db.Queries.PutLoginFlow(r.Context(), db.PutLoginFlowParams{
-		StateHash: identity.Hashtoken(state), BrowserHash: identity.Hashtoken(browser),
+		StateHash: identity.HashToken(state), BrowserHash: identity.HashToken(browser),
 		PriorSessionHash: prior, TtlSeconds: int32(flowTTL.Seconds()),
 	})
 	if err != nil {
@@ -98,7 +98,7 @@ func (s *Server) callback(r *http.Request) (response, error) {
 	params := r.URL.Query()
 	state, browser := params.Get("state"), s.readCookie(r, "screen_track_flow")
 	code := params.Get("code")
-	stateHash, browserHash := identity.Hashtoken(state), identity.Hashtoken(browser)
+	stateHash, browserHash := identity.HashToken(state), identity.HashToken(browser)
 	if stateHash == nil || browserHash == nil || len(params["state"]) != 1 {
 		return response{}, identity.ErrVerification
 	}
@@ -146,7 +146,7 @@ func (s *Server) callback(r *http.Request) (response, error) {
 		}
 		// Existing identities are resolved by issuer and subject. On a mismatch,
 		// this transaction also rolls any provisional account creation.
-		id, err := q.provisionAccount(ctx, db.ProvisionAccountParams{
+		id, err := q.ProvisionAccount(ctx, db.ProvisionAccountParams{
 			Issuer: profile.Issuer, Subject: profile.Subject, Email: profile.Email,
 			DisplayName: profile.DisplayName, AdmissionLimit: s.cfg.AdmissionLimit,
 		})
@@ -157,7 +157,7 @@ func (s *Server) callback(r *http.Request) (response, error) {
 			return identity.ErrVerification
 		}
 		_, err = q.IssueSession(ctx, db.IssueSessionParams{
-			AccountID: id, TokenHash: identity.Hashtoken(next), PriorHash: prior,
+			AccountID: id, TokenHash: identity.HashToken(next), PriorHash: prior,
 			TtlSeconds: int32(s.cfg.SessionTTL.Seconds()), ElevatedSeconds: elevatedSeconds,
 		})
 		return err

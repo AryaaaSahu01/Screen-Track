@@ -69,7 +69,7 @@ func Run(ctx context.Context, conn *pgx.Conn) error {
 		if !owner {
 			return fmt.Errorf("migrations require the screen_track_owner database role")
 		}
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashextended('screen-track:migrations',0))"); err != nil {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('screen-track:migrations',0))"); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '10s'"); err != nil {

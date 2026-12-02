@@ -40,7 +40,7 @@ func (s *Server) routes() {
 	s.handle("DELETE "+workspace+"/invitations/{invitation}", s.tenant(true, invites, cancelInvitation))
 	s.handle("POST /api/v1/invitations/accept", s.authed(acceptInvite, s.acceptInvitation))
 	s.handle("GET "+workspace+"/reviewer-assignments", s.tenant(false, read, listAssignments))
-	s.handle("PUT "+workspace+"/reviewer-assignments/{reviewer}/{member}", s.tenant(true, write, setAssignmment(true)))
+	s.handle("PUT "+workspace+"/reviewer-assignments/{reviewer}/{member}", s.tenant(true, write, setAssignment(true)))
 	s.handle("DELETE "+workspace+"/reviewer-assignments/{reviewer}/{member}", s.tenant(true, write, setAssignment(false)))
 	s.handle("GET "+workspace+"/ownership-transfer", s.tenant(false, read, getTransfer))
 	s.handle("POST "+workspace+"/ownership-transfer", s.tenant(true, write, requestTransfer))
