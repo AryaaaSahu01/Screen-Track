@@ -48,14 +48,14 @@ jobs:
       - run: go vet ./...
       - name: Bootstrap isolated PostgreSQL roles
         run: |
-          docker exec -i ${{ job.service.postgres.id}}
+          docker exec -i ${{ job.services.postgres.id }}\
             env SCREEN_TRACK_OWNER_PASSWORD=ci-schema-password SCREEN_TRACK_APP_PASSWORD=ci-api-password \
             psql -X -v ON_ERROR_STOP=1 -U postgres -d screen_track_test < db/bootstrap.sql
       - name: Run backend tests with PostgreSQL
         env:
           INTEGRATION_OWNER_DATABASE_URL: postgres://screen_track_owner:ci-schema-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/screen_track_test?sslmode=disable
           INTEGRATION_APP_DATABASE_URL: postgres://screen_track_app:ci-api-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/screen_track_test?sslmode=disable
-      - run: go test -race -count=1 ./...
+        .run: go test -race -count=1 ./...
       - run: go build ./...
 
   frontend: 

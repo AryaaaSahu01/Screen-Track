@@ -44,7 +44,7 @@ CREATE FUNCTION screen_track.workspace_usage(p_workspace uuid, p_start timestamp
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
     AS $$
         SELECT coalesce(sum(r.active_ms) FILTER (WHERE r.status = 'local_finalized'), 0)::bigint,
-                coalesce(sum(r.max_active_ms) FILTER (WHERE r.status = 'open' AND r.reserved_until > statement_timestamp())),
+                coalesce(sum(r.max_active_ms) FILTER (WHERE r.status = 'open' AND r.reserved_until > statement_timestamp()),.0),
                 count(*) FILTER (WHERE r.status = 'open' AND r.reserved_until > statement_timestamp())
         FROM screen_track.recordings r
         WHERE r.workspace_id = p_workspace

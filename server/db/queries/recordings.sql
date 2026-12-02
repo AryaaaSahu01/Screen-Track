@@ -15,7 +15,7 @@ UPDATE screen_track.recordings SET capture_id = $3
 WHERE workspace_id = $1 AND id = $2 AND status = 'open'
 RETURNING *;
 
---name: CloseRecording :one
+-- name: CloseRecording :one
 UPDATE screen_track.recordings SET status = $3, active_ms = sqlc.narg(active_ms), closed_at = $4
 WHERE workspace_id = $1 AND id = $2 AND status = 'open'
 RETURNING *;
@@ -25,7 +25,7 @@ SELECT workspace_id, account_id, recording_id, capture_id, expires_at
 FROM screen_track.recording_leases WHERE account_id = screen_track.actor_id();
 
 -- name: PutLease :one
-INSERT INTO screen_track.recording_leases WHERE (account_id, workspace_id, recording_id, capture_id, expires_at)
+INSERT INTO screen_track.recording_leases (account_id, workspace_id, recording_id, capture_id, expires_at)
 VALUES (screen_track.actor_id(), $1, $2, $3, $4)
 ON CONFLICT (account_id) DO UPDATE SET workspace_id = EXCLUDED.workspace_id, recording_id = EXCLUDED.recording_id,
     capture_id = EXCLUDED.capture_id, expires_at = EXCLUDED.expires_at
@@ -62,7 +62,7 @@ GROUP BY 1 ORDER BY 1;
 SELECT used_ms::bigint, reserved_ms::bigint, open_reservations::bigint
 FROM screen_track.admin_workspace_usage(sqlc.arg(workspace_id)::uuid, sqlc.arg(from_time)::timestamptz, sqlc.arg(to_time)::timestamptz);
 
---name: RecordingBudget :one
+-- name: RecordingBudget :one
 SELECT screen_track.recording_budget(sqlc.arg(workspace_id)::uuid, sqlc.arg(from_time)::timestamptz,
     sqlc.arg(to_time)::timestamptz, sqlc.arg(incoming_ms)::bigint, sqlc.arg(limit_ms)::bigint,
     sqlc.arg(limit_reservations)::bigint)::text AS budget;

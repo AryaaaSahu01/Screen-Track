@@ -5,7 +5,7 @@ CREATE TABLE screen_track.accounts (
     issuer text NOT NULL CHECK (length(issuer) BETWEEN 1 AND 512),
     subject text NOT NULL CHECK (length(subject) BETWEEN 1 AND 255),
     email text NOT NULL UNIQUE CHECK (length(email) BETWEEN 3 AND 254 AND split_part(email, '@', 2) = lower(split_part(email, '@',2))),
-    display_name text NOT NULL CHECK (length(display_name) BETWEEN 1 AND 120)
+    display_name text NOT NULL CHECK (length(display_name) BETWEEN 1 AND 120),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     disabled_at timestamptz,
     UNIQUE (issuer, subject)
@@ -13,7 +13,7 @@ CREATE TABLE screen_track.accounts (
 
 CREATE TABLE screen_track.sessions (
     token_hash bytea PRIMARY KEY CHECK (octet_length(token_hash) = 32),
-    account_id uuid NOT NULL REFERENCES screen_track.account(id) ON DELETE CASCADE, 
+    account_id uuid NOT NULL REFERENCES screen_track.accounts(id) ON DELETE CASCADE, 
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     expires_at timestamptz NOT NULL,
     elevated_until timestamptz,
@@ -43,7 +43,7 @@ CREATE TABLE screen_track.workspaces (
     kind text NOT NULL CHECK (kind IN ('personal','business')),
     name text NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
     time_zone text NOT NULL DEFAULT 'UTC' CHECK (length(time_zone) BETWEEN 1 AND 100),
-    owner_id uuid NOT NULL REFERENCES screen_track.account(id),
+    owner_id uuid NOT NULL REFERENCES screen_track.accounts(id),
     owner_active boolean GENERATED ALWAYS AS (true) STORED NOT NULL,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     archived_at timestamptz,
@@ -53,7 +53,7 @@ CREATE UNIQUE INDEX one_personal_workspace_idx ON screen_track.workspaces (owner
 CREATE INDEX active_business_owner_idx ON screen_track.workspaces (owner_id) WHERE kind = 'business' AND archived_at IS NULL;
 
 CREATE TABLE screen_track.memberships (
-    workspace_id uuid NOT NULL REFERENCES screen_track.workspace(id),
+    workspace_id uuid NOT NULL REFERENCES screen_track.workspaces(id),
     account_id uuid NOT NULL REFERENCES screen_track.accounts(id),
     role text NOT NULL CHECK (role IN ('member','reviewer', 'coordinator')),
     active boolean NOT NULL DEFAULT true,
@@ -272,7 +272,7 @@ CREATE FUNCTION screen_track.purge_auth_state(p_batch integer) RETURNS void
     AS $$ 
     BEGIN
         DELETE FROM screen_track.sessions WHERE token_hash IN (
-            SELECT state_hash FROM screen_track.sessions WHERE expires_at <= clock_timestamp()
+            SELECT token_hash FROM screen_track.sessions WHERE expires_at <= clock_timestamp()
             ORDER BY expires_at LIMIT p_batch FOR UPDATE SKIP LOCKED
         );
         DELETE FROM screen_track.login_flows WHERE state_hash IN (
@@ -326,7 +326,7 @@ CREATE FUNCTION screen_track.member_page(p_workspace uuid, p_after uuid, p_limit
             CASE WHEN m.account_id = w.owner_id THEN 'owner' ELSE m.role END, m.active, m.joined_at
         FROM screen_track.memberships m JOIN screen_track.accounts a ON a.id = m.account_id
         JOIN screen_track.workspaces w ON w.id = m.workspace_id
-        WHERE m.workspace_id = p workspace AND screen_track.role_here(p_workspace) IN ('owner', 'coordinator')
+        WHERE m.workspace_id = p_workspace AND screen_track.role_here(p_workspace) IN ('owner', 'coordinator')
             AND w.kind = 'business' AND (p_after IS NULL OR m.account_id > p_after)
         ORDER BY m.account_id LIMIT greatest(0, least(p_limit, 101))
     $$;
@@ -341,12 +341,12 @@ CREATE FUNCTION screen_track.put_invitation(p_workspace uuid, p_email text, p_ro
     BEGIN
         PERFORM screen_track.lock_workspace(p_workspace);
         IF screen_track.role_here(p_workspace) IS DISTINCT FROM 'owner'
-            OR NOT EXISTS (SELECT 1 FROM screen_track.workspaces WHERE workspace_id = p_workspace AND kind ='business') THEN
+            OR NOT EXISTS (SELECT 1 FROM screen_track.workspaces WHERE workspaces.id = p_workspace AND kind ='business') THEN
             RAISE EXCEPTION USING ERRCODE = 'ST006', MESSAGE = 'owner required';
         END IF;
         SELECT * INTO invite FROM screen_track.invitations i WHERE i.token_hash = p_hash;
         IF FOUND THEN 
-            IF invite.workspace_id <> p_workspace AND i.email = p_email
+            IF invite.workspace_id <> p_workspace OR invite.inviter_id <> actor
                 OR invite.email <> p_email OR invite.role <> p_role THEN
                 RAISE EXCEPTION USING ERRCODE = 'ST008', MESSAGE = 'invitation token reused';
             END IF;
@@ -417,8 +417,8 @@ CREATE FUNCTION screen_track.offboard(p_workspace uuid, p_account uuid) RETURNS 
         actor_role := screen_track.role_here(p_workspace);
         target_role := screen_track.role_for(p_workspace, p_account);
         IF actor_role IS NULL OR p_workspace IS DISTINCT FROM screen_track.tenant_id()
-            OR NOT EXISTS (SELECT 1 FROM screen_track.workspaces WHERE id = p_workspace AND kind = 'business')
-                RAISE EXCEPTION USING ERR = 'ST007', MESSAGE = 'workspace unavailalbe';
+            OR NOT EXISTS (SELECT 1 FROM screen_track.workspaces WHERE id = p_workspace AND kind = 'business').THEN
+                RAISE EXCEPTION USING ERRCODE = 'ST007', MESSAGE = 'workspace unavailalbe';
         END IF;
         IF target_role = 'owner' THEN RAISE EXCEPTION USING ERRCODE = 'ST005', MESSAGE = 'transfer ownership first'; END IF;
         IF actor <> p_account AND actor_role <> 'owner'
@@ -501,7 +501,7 @@ ALTER TABLE screen_track.memberships ENABLE ROW LEVEL SECURITY;
 CREATE POLICY membership_read ON screen_track.memberships FOR SELECT TO screen_track_app
     USING (screen_track.role_here(workspace_id) IN ('owner', 'coordinator') OR
     (account_id = screen_track.actor_id() AND screen_track.role_here(workspace_id) IS NOT NULL));
-CREATE POLICY  membership_read ON screen_track.memberships FOR UPDATE TO screen_track_app
+CREATE POLICY  membership_edit ON screen_track.memberships FOR UPDATE TO screen_track_app
     USING (screen_track.role_here(workspace_id) = 'owner' AND account_id <> screen_track.actor_id())
     WITH CHECK (screen_track.role_here(workspace_id) = 'owner' AND account_id <> screen_track.actor_id());
 
@@ -515,7 +515,7 @@ CREATE POLICY assignment_delete ON screen_track.reviewer_assignments FOR DELETE 
     USING (screen_track.role_here(workspace_id) = 'owner');
 
 ALTER TABLE screen_track.invitations ENABLE ROW LEVEL SECURITY;
-CREATE POLCY invite_read ON screen_track.invitations FOR SELECT TO screen_track_app
+CREATE POLICY invite_read ON screen_track.invitations FOR SELECT TO screen_track_app
     USING (screen_track.role_here(workspace_id) = 'owner');
 CREATE POLICY invite_edit ON screen_track.invitations FOR UPDATE TO screen_track_app
     USING (screen_track.role_here(workspace_id) = 'owner')

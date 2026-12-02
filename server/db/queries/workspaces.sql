@@ -1,8 +1,8 @@
 -- name: ScopeWorkspace : exec
 SELECT set_config('screen_track.workspace', sqlc.arg(workspace_id)::uuid::text, true);
 
--- name: Lockaccount : exec
-SELECT screen_track.lock_account(sqlc.arg(workspace_id)::uuid);
+-- name: LockWorkspace : exec
+SELECT screen_track.lock_workspace(sqlc.arg(workspace_id)::uuid);
 
 -- name: LockAccount :exec
 SELECT screen_track.lock_account(sqlc.arg(account_id)::uuid);
@@ -13,11 +13,11 @@ SELECT coalesce(screen_track.role_of_actor(sqlc.arg(workspace_id)::uuid), '')::t
 -- name: ListWorkspaces :many
 SELECT w.id, w.kind, w.name, w.time_zone, w.owner_id, w.created_at,
     coalesce(screen_track.role_of_actor(w.id), ''):: text AS role
-FROM screen_track.workspaces workspace
+FROM screen_track.workspaces workspace w
 WHERE (sqlc.narg(after_id)::uuid IS NULL OR w.id > sqlc.narg(after_id)::uuid)
 ORDER BY w.id LIMIT sqlc.arg(page_size)::integer;
 
---name: GetWorkspace :one
+-- name: GetWorkspace :one
 SELECT w.id, w.kind, w.name, w.time_zone, w.owner_id, w.created_at,
     coalesce(screen_track.role_of_actor(w.id), '')::text AS role
 FROM screen_track.workspaces w WHERE w.id = $1;
@@ -26,7 +26,7 @@ FROM screen_track.workspaces w WHERE w.id = $1;
 SELECT screen_track.create_business(sqlc.arg(request_id)::uuid, sqlc.arg(name)::text, sqlc.arg(time_zone)::text, sqlc.arg(workspace_limit)::integer)::uuid;
 
 -- name: UpdateWorkspace :exec
-UPDATE screen_track.workspace SET name = $2, time_zone = $3 WHERE id = $1;
+UPDATE screen_track.workspaces SET name = $2, time_zone = $3 WHERE id = $1;
 
 -- name: ListMembers :many
 SELECT account_id::uuid, email::text, display_name::text, role::text, active::boolean, joined_at::timestamptz
@@ -35,7 +35,7 @@ FROM screen_track.member_page(sqlc.arg(workspace_id)::uuid, sqlc.narg(after_id):
 -- name: GetMembership :one
 SELECT account_id, role, active FROM screen_track.memberships WHERE workspace_id = $1 AND account_id = $2;
 
--- name: UpdateMemberrole :execrows
+-- name: UpdateMemberRole :execrows
 UPDATE screen_track.memberships SET role = $3 WHERE workspace_id = $1 AND account_id = $2 AND active;
 
 -- name: DeleteReviewerAssignments :exec
@@ -101,7 +101,7 @@ SELECT screen_track.archive_business(sqlc.arg(workspace_id)::uuid);
 INSERT INTO screen_track.audit_events (workspace_id, actor_id, action, target_id)
 VALUES ($1, screen_track.actor_id(), $2, sqlc.narg(target_id)::uuid);
 
--- name: AppendReviewAudiEvent :exec
+-- name: AppendReviewAuditEvent :exec
 INSERT INTO screen_track.audit_events (workspace_id, actor_id, action, target_id, subject_id)
 VALUES ($1, screen_track.actor_id(), $2, $3, $4);
 
