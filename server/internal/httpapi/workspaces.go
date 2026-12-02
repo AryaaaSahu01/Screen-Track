@@ -59,12 +59,12 @@ func audit(ctx context.Context, q *db.Queries, workspace pgtype.UUID, action str
 	return q.AppendAuditEvent(ctx, db.AppendAuditEventParams{WorkspaceID: workspace, Action: action, TargetID: target})
 }
 
-func listWorkSpaces(r *http.Request, q *db.Queries, _ db.BindSessionRow) (response, error) {
+func listWorkspaces(r *http.Request, q *db.Queries, _ db.BindSessionRow) (response, error) {
 	size, after, err := readIDCursor(r)
 	if err != nil {
 		return response{}, err
 	}
-	rows, err := q.ListWorkSpaces(r.Context(), db.ListWorkSpacesParams{AfterID: after, PageSize: size + 1})
+	rows, err := q.ListWorkspaces(r.Context(), db.ListWorkspacesParams{AfterID: after, PageSize: size + 1})
 	if err != nil {
 		return response{}, err
 	}
@@ -93,7 +93,7 @@ func (s *Server) createWorkspace(r *http.Request, q *db.Queries, _ db.BindSessio
 	}
 	ctx := r.Context()
 	id, err := q.CreateBusiness(ctx, db.CreateBusinessParams{
-		RequestID: requestID, Name: name, Timezone: zone, WorkspaceLimit: s.cfg.BusinessLimit,
+		RequestID: requestID, Name: name, TimeZone: zone, WorkspaceLimit: s.cfg.BusinessLimit,
 	})
 	if err != nil {
 		return response{}, err
@@ -105,7 +105,7 @@ func workspaceResponse(ctx context.Context, q *db.Queries, id pgtype.UUID, statu
 	if err := q.ScopeWorkspace(ctx, id); err != nil {
 		return response{}, err
 	}
-	w, err := q.getWorkspace(ctx, id)
+	w, err := q.GetWorkspace(ctx, id)
 	if err != nil {
 		return response{}, err
 	}
@@ -126,7 +126,7 @@ func updateWorkspace(r *http.Request, q *db.Queries, _ db.BindSessionRow, w db.G
 	}
 	if name != w.Name || zone != w.TimeZone {
 		ctx := r.Context()
-		if err := q.updateWorkspace(ctx, db.updateWorkspaceParams{ID: w.ID, Name: name, Timezone: zone}); err != nil {
+		if err := q.UpdateWorkspace(ctx, db.UpdateWorkspaceParams{ID: w.ID, Name: name, TimeZone: zone}); err != nil {
 			return response{}, err
 		}
 		if w.Kind == "business" {
@@ -154,7 +154,7 @@ func listMembers(r *http.Request, q *db.Queries, _ db.BindSessionRow, w db.GetWo
 	if err != nil {
 		return response{}, err
 	}
-	rows, err := q.listMembers(r.Context(), db.ListMembersParams{WorkspaceID: w.ID, AfterID: after, PageSize: size + 1})
+	rows, err := q.ListMembers(r.Context(), db.ListMembersParams{WorkspaceID: w.ID, AfterID: after, PageSize: size + 1})
 	if err != nil {
 		return response{}, err
 	}
@@ -190,7 +190,7 @@ func setMemberRole(r *http.Request, q *db.Queries, a db.BindSessionRow, w db.Get
 		return noContent(), nil
 	}
 	if row.Role == "reviewer" {
-		if err := q.DeleteReviewerAssignments(ctx, db.DeleteReviewerAssignmentsParams{WorkspaceID: w.ID, AccountID: target, Role: body.Role}); err != nil {
+		if err := q.DeleteReviewerAssignments(ctx, db.DeleteReviewerAssignmentsParams{WorkspaceID: w.ID, ReviewerID: target}); err != nil {
 			return response{}, err
 		}
 	}
@@ -237,11 +237,11 @@ func leaveWorkspace(r *http.Request, q *db.Queries, a db.BindSessionRow, w db.Ge
 	if err := isBusiness(w); err != nil {
 		return response{}, err
 	}
-	return noContent(), offboard(r.Context(), q, w.ID, a.Id)
+	return noContent(), offboard(r.Context(), q, w.ID, a.ID)
 }
 
 func offboard(ctx context.Context, q *db.Queries, workspace, account pgtype.UUID) error {
-	_, err := q.offboardMember(ctx, db.offboardMemberParams{WorkspaceID: workspace, AccountID: account})
+	_, err := q.OffboardMember(ctx, db.OffboardMemberParams{WorkspaceID: workspace, AccountID: account})
 	return err
 }
 
@@ -273,7 +273,7 @@ func createInvitation(r *http.Request, q *db.Queries, a db.BindSessionRow, w db.
 		return response{}, err
 	}
 	email, valid := identity.NormalizeEmail(body.Email)
-	hash := identity.Hashtoken(body.Token)
+	hash := identity.HashToken(body.Token)
 	if !valid || !isMemberRole(body.Role) || hash == nil {
 		return response{}, invalid("Provide a valid email, membership role and 32-byte random invitation token.")
 	}
@@ -361,7 +361,7 @@ func setAssignment(add bool) tenantEndpoint {
 			}
 		}
 		if changed != 0 {
-			err = q.AppendReviewAuditEvent(ctx, db.AppendAuditEventParams{
+			err = q.AppendReviewAuditEvent(ctx, db.AppendReviewAuditEventParams{
 				WorkspaceID: w.ID, Action: action, TargetID: reviewer, SubjectID: subject,
 			})
 		}
@@ -463,7 +463,7 @@ func cancelTransfer(r *http.Request, q *db.Queries, a db.BindSessionRow, w db.Ge
 		return response{}, err
 	}
 	ctx := r.Context()
-	n, err := q.cancelTransfer(ctx, db.cancelTransferParams{WorkspaceID: w.ID, ID: id})
+	n, err := q.CancelTransfer(ctx, db.CancelTransferParams{WorkspaceID: w.ID, ID: id})
 	if err == nil && n != 0 {
 		err = audit(ctx, q, w.ID, "ownership.cancelled", id)
 	}

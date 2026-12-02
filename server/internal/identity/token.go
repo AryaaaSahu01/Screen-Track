@@ -12,7 +12,7 @@ func NewToken() string {
 	return base64.RawURLEncoding.EncodeToString(raw[:])
 }
 
-func Hashtoken(token string) []byte {
+func HashToken(token string) []byte {
 	if len(token) != 43 {
 		return nil
 	}
@@ -27,7 +27,7 @@ func Hashtoken(token string) []byte {
 func FlowSecrets(state, browser string) (verifier, nonce string) {
 	derive := func(label string) string {
 		digest := sha256.Sum256([]byte("screen-track:oidc" + label + ":" + state + ":" + browser))
-		return base64.RawStdEncoding.EncodeToString(digest[:])
+		return base64.RawURLEncoding.EncodeToString(digest[:])
 	}
 	return derive("pkce"), derive("nonce")
 }

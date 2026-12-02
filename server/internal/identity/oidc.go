@@ -21,7 +21,7 @@ import (
 	"golang.org/x/oauth2"
 )
 
-const CallBackPath = "/api/v1/auth/callback"
+const CallbackPath = "/api/v1/auth/callback"
 
 var ErrVerification = errors.New("identity response could not be verified")
 
@@ -82,11 +82,11 @@ func Open(ctx context.Context, cfg config.Config) (*Provider, error) {
 		client: client,
 		oauth: oauth2.Config{
 			ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret,
-			RedirectURL: cfg.Origin + CallBackPath,
+			RedirectURL: cfg.Origin + CallbackPath,
 			Endpoint:    endpoint, Scopes: []string{oidc.ScopeOpenID, "email", "profile"},
 		},
 		verifier: provider.VerifierContext(ctx, &oidc.Config{ClientID: cfg.OIDCClientID}),
-		issuer:   cfg.OIDCIssuer, stepUpACR: cfg.OIDCstepUpACR, domains: cfg.AllowedDomains,
+		issuer:   cfg.OIDCIssuer, stepUpACR: cfg.OIDCStepUpACR, domains: cfg.AllowedDomains,
 	}, nil
 }
 func validEndpoint(raw string, production bool) bool {
@@ -124,7 +124,7 @@ func (p *Provider) AuthorizationURL(state, verifier, nonce string, elevated bool
 }
 
 func (p *Provider) Verify(ctx context.Context, input VerificationInput) (Profile, error) {
-	ctx := oidc.ClientContext(ctx, p.client)
+	ctx = oidc.ClientContext(ctx, p.client)
 	token, err := p.oauth.Exchange(ctx, input.Code, oauth2.VerifierOption(input.Verifier))
 	if err != nil {
 		return Profile{}, ErrVerification
