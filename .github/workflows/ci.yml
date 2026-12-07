@@ -39,6 +39,10 @@ jobs:
         with:
           go-version: '1.26.x' 
           cache-dependency-path: server/go.sum
+      - name: Check SQL generation drift
+        run: |
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+          sh scripts/check-sqlc.sh
       - name: Check Go formatting
         run: |
           if [ -n "$(gofmt -l .)" ]; then
@@ -53,9 +57,12 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -U postgres -d screen_track_test < db/bootstrap.sql
       - name: Run backend tests with PostgreSQL
         env:
-          INTEGRATION_OWNER_DATABASE_URL: postgres://screen_track_owner:ci-schema-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/screen_track_test?sslmode=disable
-          INTEGRATION_APP_DATABASE_URL: postgres://screen_track_app:ci-api-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/screen_track_test?sslmode=disable
-        .run: go test -race -count=1 ./...
+          INTEGRATION_OWNER_DATABASE_URL: postgres://screen_track_owner:ci-schema-password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/screen_track_test?sslmode=disable
+          INTEGRATION_APP_DATABASE_URL: postgres://screen_track_app:ci-api-password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/screen_track_test?sslmode=disable
+        run: |
+          test -n "$INTEGRATION_OWNER_DATABASE_URL"
+          test -n "$INTEGRATION_APP_DATABASE_URL"
+          go test -race -count=1 -v ./...
       - run: go build ./...
 
   frontend: 

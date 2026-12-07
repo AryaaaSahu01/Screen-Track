@@ -1,5 +1,5 @@
 :root {
-  font-family: 'Source Sans 3', 'Segoe UI', sans-serif;
+  font-family: 'Segoe UI', system-ui, sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -12,6 +12,9 @@
   --action: #3155a6;
   --action-text: #ffffff;
   --border: #8492a3;
+  --separator: #dce2e9;
+  --selected: #eaf0fc;
+  --danger: #a52529;
   color: var(--text);
   background: var(--page);
 }
@@ -26,13 +29,26 @@
     --action: #9cb7ff;
     --action-text: #0f141c;
     --border: #60738c;
+    --separator: #344052;
+    --selected: #253653;
+    --danger: #ffb0b2;
   }
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; }
-button { font: inherit; }
+body { margin: 0; min-width: 320px; font-size: 1rem; line-height: 1.5; }
+button, input { font: inherit; }
 h1, h2, p { margin: 0; }
-h1 { font-size: 1.8rem; }
-h2 { font-size: 1.25rem; }
-button:focus-visible { outline: 3px solid var(--action); outline-offset: 3px; }
+h1, h2 { line-height: 1.25; text-wrap: balance; }
+h1 { font-size: 1.75rem; font-weight: 650; letter-spacing: -0.025em; }
+h2 { font-size: 1.25rem; font-weight: 650; }
+button, a, input, [tabindex] { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+:focus-visible { outline: 3px solid var(--action); outline-offset: 3px; }
+h1, h2 { scroll-margin-top: 24px; }
+input { caret-color: var(--action); }
+::selection { background: var(--action); color: var(--action-text); }
+html { scrollbar-color: var(--border) var(--page); scroll-padding-top: 24px; }
+a { color: var(--action); text-underline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

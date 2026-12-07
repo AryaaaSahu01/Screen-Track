@@ -401,7 +401,7 @@ CREATE FUNCTION screen_track.accept_invitation(p_hash bytea, p_limit integer) RE
         END IF;
         UPDATE screen_track.invitations SET accepted_by = actor, accepted_at = clock_timestamp() WHERE id = invite.id;
         INSERT INTO screen_track.audit_events (workspace_id, actor_id, action, target_id)
-            VALUES (workspace, actor, 'invitation.accepeted', invite.id);
+            VALUES (workspace, actor, 'invitation.accepted', invite.id);
         RETURN workspace;
     END
     $$;
@@ -417,7 +417,7 @@ CREATE FUNCTION screen_track.offboard(p_workspace uuid, p_account uuid) RETURNS 
         actor_role := screen_track.role_here(p_workspace);
         target_role := screen_track.role_for(p_workspace, p_account);
         IF actor_role IS NULL OR p_workspace IS DISTINCT FROM screen_track.tenant_id()
-            OR NOT EXISTS (SELECT 1 FROM screen_track.workspaces WHERE id = p_workspace AND kind = 'business').THEN
+            OR NOT EXISTS (SELECT 1 FROM screen_track.workspaces WHERE id = p_workspace AND kind = 'business') THEN
                 RAISE EXCEPTION USING ERRCODE = 'ST007', MESSAGE = 'workspace unavailalbe';
         END IF;
         IF target_role = 'owner' THEN RAISE EXCEPTION USING ERRCODE = 'ST005', MESSAGE = 'transfer ownership first'; END IF;
@@ -494,7 +494,7 @@ CREATE POLICY workspace_read ON screen_track.workspaces FOR SELECT TO screen_tra
     USING ((screen_track.tenant_id() IS NULL OR id = screen_track.tenant_id())
         AND screen_track.role_of_actor(id) IS NOT NULL);
 CREATE POLICY workspace_edit ON screen_track.workspaces FOR UPDATE TO screen_track_app
-    USING (screen_track.role_here(id) = 'owner');
+    USING (screen_track.role_here(id) = 'owner')
     WITH CHECK (screen_track.role_here(id) = 'owner');
 
 ALTER TABLE screen_track.memberships ENABLE ROW LEVEL SECURITY;
@@ -540,7 +540,7 @@ CREATE POLICY audit_insert ON screen_track.audit_events FOR INSERT TO screen_tra
     WITH CHECK (screen_track.role_here(workspace_id) IS NOT NULL AND actor_id = screen_track.actor_id());
 
 GRANT SELECT, INSERT, DELETE ON screen_track.login_flows TO screen_track_app;
-GRANT SELECT, INSERT, UPDATE ON screen_track.rate_limits TO screen_track_app
+GRANT SELECT, INSERT, UPDATE ON screen_track.rate_limits TO screen_track_app;
 GRANT SELECT (id, kind, name, time_zone, owner_id, created_at, archived_at) ON screen_track.workspaces TO screen_track_app;
 GRANT UPDATE (name, time_zone) ON screen_track.workspaces TO screen_track_app;
 GRANT SELECT ON screen_track.memberships TO screen_track_app;

@@ -24,7 +24,7 @@ FROM screen_track.session_actor(sqlc.arg(token_hash)::bytea) AS a;
 SELECT id::uuid, email::text, display_name::text, elevated::boolean
 FROM screen_track.bind_session(sqlc.arg(token_hash)::bytea) AS a;
 
---name: RevokeSession :exec
+-- name: RevokeSession :exec
 SELECT screen_track.revoke_session(sqlc.arg(token_hash)::bytea);
 
 -- name: PurgeAuthState :exec
@@ -32,7 +32,7 @@ SELECT screen_track.purge_auth_state(500);
 
 -- name: ConsumeRateLimit :one
 INSERT INTO screen_track.rate_limits (bucket, hits, expires_at)
-VALUES (sqlc.arg(bucket)::bytea, 1, statement_timestamp() + sqlc.arg(windows_seconds)::integer * interval '1 second')
+VALUES (sqlc.arg(bucket)::bytea, 1, statement_timestamp() + sqlc.arg(window_seconds)::integer * interval '1 second')
 ON CONFLICT (bucket) DO UPDATE
 SET hits = CASE WHEN rate_limits.expires_at <= statement_timestamp() THEN 1
               ELSE least(rate_limits.hits + 1, sqlc.arg(max_hits)::integer + 1) END,

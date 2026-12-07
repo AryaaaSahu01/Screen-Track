@@ -68,7 +68,7 @@ func listWorkspaces(r *http.Request, q *db.Queries, _ db.BindSessionRow) (respon
 	if err != nil {
 		return response{}, err
 	}
-	return jsonResponse(http.StatusOK, makePage(rows, size, func(row db.ListWorkSpacesRow) string { return row.ID.String() })), nil
+	return jsonResponse(http.StatusOK, makePage(rows, size, func(row db.ListWorkspacesRow) string { return row.ID.String() })), nil
 }
 
 func getWorkspace(_ *http.Request, _ *db.Queries, _ db.BindSessionRow, w db.GetWorkspaceRow) (response, error) {

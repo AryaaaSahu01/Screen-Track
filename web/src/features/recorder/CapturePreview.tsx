@@ -7,12 +7,17 @@ import {
 
 type Phase = 'idle' | 'choosing' | 'previewing'
 
-export function CapturePreview() {
+export function CapturePreview({ onPhaseChange }: { onPhaseChange?: (phase: Phase) => void }) {
     const [phase, setPhase] = useState<Phase>('idle')
     const [error, setError] = useState<string | null>(null)
     const videoRef = useRef<HTMLVideoElement | null>(null)
     const streamRef = useRef<MediaStream | null>(null)
     const requestVersionRef = useRef(0)
+
+    useEffect(() => {
+        onPhaseChange?.(phase)
+        return () => onPhaseChange?.('idle')
+    }, [phase, onPhaseChange])
 
     useEffect(()=>{
         const video = videoRef.current
@@ -65,21 +70,24 @@ export function CapturePreview() {
         }
     }
     return (
-        <section className="panel" aria-labelledby="capture-heading">
-            <h2 id="capture-heading">Screen Preview</h2>
-            <p>Choose a screen, window or tab to preview.</p>
+        <section className="preview-panel" aria-labelledby="capture-heading">
+            <div className="preview-heading"><h2 id="capture-heading">Screen preview</h2><span className="preview-label">Preview only</span></div>
+            <p className="muted">Choose a screen, window or tab to preview.</p>
             <div className="actions">
                 <button type="button" onClick={startPreview} disabled={phase !== 'idle'}>
                     {phase === 'choosing' ? 'Choose a source in the browser' : 'Choose a screen'}
                 </button>
-                <button type = "button" onClick={stopPreview} disabled={phase !== 'previewing'}>
-                    Stop Preview
+                <button type="button" className="secondary" onClick={stopPreview} disabled={phase !== 'previewing'}>
+                    Stop preview
                 </button>
             </div>
-            <p role = "status"> Preview: {phase}</p>
+            <p className="preview-status" role="status">{phase === 'idle' ? 'No screen selected' : phase === 'choosing' ? 'Waiting for your screen selection…' : 'Preview is live'}</p>
             {error && <p role="alert">{error}</p>}
-            <video ref={videoRef} autoPlay muted playsInline aria-label="Selected screen preview" />
-            <p className="muted">Screen previews stay on this device. </p>
+            <div className="preview-stage">
+                <video ref={videoRef} autoPlay muted playsInline aria-label="Selected screen preview" />
+                {phase !== 'previewing' && <div className="preview-placeholder" aria-hidden="true"><svg viewBox="0 0 40 40" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="5" y="6" width="30" height="22" rx="3" /><path d="M13 35h14M20 28v7" /></svg><span>Your screen preview will appear here</span></div>}
+            </div>
+            <p className="preview-footnote">Screen previews stay on this device. No recording is saved or exported.</p>
         </section>
     )
 }

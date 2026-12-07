@@ -1,19 +1,19 @@
--- name: ScopeWorkspace : exec
+-- name: ScopeWorkspace :exec
 SELECT set_config('screen_track.workspace', sqlc.arg(workspace_id)::uuid::text, true);
 
--- name: LockWorkspace : exec
+-- name: LockWorkspace :exec
 SELECT screen_track.lock_workspace(sqlc.arg(workspace_id)::uuid);
 
 -- name: LockAccount :exec
 SELECT screen_track.lock_account(sqlc.arg(account_id)::uuid);
 
--- name: AccountWorkspaceRole : one
+-- name: AccountWorkspaceRole :one
 SELECT coalesce(screen_track.role_of_actor(sqlc.arg(workspace_id)::uuid), '')::text AS role;
 
 -- name: ListWorkspaces :many
 SELECT w.id, w.kind, w.name, w.time_zone, w.owner_id, w.created_at,
     coalesce(screen_track.role_of_actor(w.id), ''):: text AS role
-FROM screen_track.workspaces workspace w
+FROM screen_track.workspaces w
 WHERE (sqlc.narg(after_id)::uuid IS NULL OR w.id > sqlc.narg(after_id)::uuid)
 ORDER BY w.id LIMIT sqlc.arg(page_size)::integer;
 

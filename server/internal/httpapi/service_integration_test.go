@@ -174,6 +174,14 @@ func TestBusinessAPI(t *testing.T) {
 	accept(outsider, token, 404)
 	accept(member, token, 200)
 	accept(member, token, 200)
+	var acceptedEvents int
+	if err := admin.QueryRow(t.Context(), `SELECT count(*) FROM screen_track.audit_events
+		WHERE workspace_id = $1 AND actor_id = $2 AND action = 'invitation.accepted'`, wID, member.id).Scan(&acceptedEvents); err != nil {
+		t.Fatal(err)
+	}
+	if acceptedEvents != 1 {
+		t.Fatalf("invitation acceptance retries must emit one invitation.accepted audit event, got %d", acceptedEvents)
+	}
 	accept(reviewer, invite(w, reviewer, "reviewer"), 200)
 	accept(coordinator, invite(w, coordinator, "coordinator"), 200)
 	accept(member, invite(other, member, "member"), 200)
