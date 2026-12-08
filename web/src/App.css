@@ -27,7 +27,7 @@ button.text-button { padding: 10px 8px; border-color: transparent; background: t
 .session-card > button:first-of-type { min-width: 132px; }
 .workspace-layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); max-width: 1600px; margin: 0 auto; min-height: calc(100vh - 88px); }
 .workspace-sidebar { padding: 28px 16px; border-right: 1px solid var(--separator); }
-.sidebar-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; margin-bottom: 16px; }
+.sidebar-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; margin-bottom: 16px; }
 .sidebar-title h2 { font-size: .9375rem; }
 .new-workspace { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-bottom: 24px; font-size: .875rem; }
 .workspace-list { list-style: none; padding: 0; margin: 0; }

@@ -58,6 +58,79 @@ type ScreenTrackLoginFlow struct {
 	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
 }
 
+type ScreenTrackMediaBudget struct {
+	ID bool `json:"id"`
+}
+
+type ScreenTrackMediaChunk struct {
+	UploadID    pgtype.UUID `json:"upload_id"`
+	ByteOffset  int64       `json:"byte_offset"`
+	LengthBytes int64       `json:"length_bytes"`
+	Sha256      string      `json:"sha256"`
+	RequestID   pgtype.UUID `json:"request_id"`
+	Committed   bool        `json:"committed"`
+}
+
+type ScreenTrackMediaOrphan struct {
+	ID              pgtype.UUID        `json:"id"`
+	FirstSeenAt     pgtype.Timestamptz `json:"first_seen_at"`
+	LastSeenAt      pgtype.Timestamptz `json:"last_seen_at"`
+	CleanupAttempts int32              `json:"cleanup_attempts"`
+	CleanupBlocked  bool               `json:"cleanup_blocked"`
+}
+
+type ScreenTrackMediaRequest struct {
+	AccountID   pgtype.UUID `json:"account_id"`
+	RequestID   pgtype.UUID `json:"request_id"`
+	UploadID    pgtype.UUID `json:"upload_id"`
+	Operation   string      `json:"operation"`
+	ByteOffset  int64       `json:"byte_offset"`
+	Fingerprint string      `json:"fingerprint"`
+	Generation  int64       `json:"generation"`
+}
+
+type ScreenTrackMediaStoreIdentity struct {
+	ID          bool        `json:"id"`
+	StorageID   pgtype.UUID `json:"storage_id"`
+	Initialized bool        `json:"initialized"`
+}
+
+type ScreenTrackMediaUpload struct {
+	ID                   pgtype.UUID        `json:"id"`
+	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
+	RecordingID          pgtype.UUID        `json:"recording_id"`
+	AccountID            pgtype.UUID        `json:"account_id"`
+	RequestID            pgtype.UUID        `json:"request_id"`
+	Artifact             string             `json:"artifact"`
+	ContentType          string             `json:"content_type"`
+	TotalBytes           int64              `json:"total_bytes"`
+	Sha256               string             `json:"sha256"`
+	ManifestWidth        int32              `json:"manifest_width"`
+	ManifestHeight       int32              `json:"manifest_height"`
+	ManifestDurationMs   int64              `json:"manifest_duration_ms"`
+	ChunkBytes           int64              `json:"chunk_bytes"`
+	ReceivedBytes        int64              `json:"received_bytes"`
+	State                string             `json:"state"`
+	Generation           int64              `json:"generation"`
+	StagingReservedBytes int64              `json:"staging_reserved_bytes"`
+	StorageReservedBytes int64              `json:"storage_reserved_bytes"`
+	RejectionCode        string             `json:"rejection_code"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt            pgtype.Timestamptz `json:"expires_at"`
+	StateChangedAt       pgtype.Timestamptz `json:"state_changed_at"`
+	ValidatedOnce        bool               `json:"validated_once"`
+	CleanupAttempts      int32              `json:"cleanup_attempts"`
+	CleanupBlocked       bool               `json:"cleanup_blocked"`
+	RepairAttempts       int32              `json:"repair_attempts"`
+	RecoveryError        string             `json:"recovery_error"`
+	RecoveryFrom         string             `json:"recovery_from"`
+}
+
+type ScreenTrackMediaWorkerHeartbeat struct {
+	ID     pgtype.UUID        `json:"id"`
+	SeenAt pgtype.Timestamptz `json:"seen_at"`
+}
+
 type ScreenTrackMembership struct {
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`
 	AccountID   pgtype.UUID        `json:"account_id"`
@@ -94,6 +167,7 @@ type ScreenTrackRecording struct {
 	MaxActiveMs   int64              `json:"max_active_ms"`
 	ActiveMs      pgtype.Int8        `json:"active_ms"`
 	ClosedAt      pgtype.Timestamptz `json:"closed_at"`
+	CloudPlayable bool               `json:"cloud_playable"`
 }
 
 type ScreenTrackRecordingLease struct {

@@ -11,6 +11,8 @@ import (
 	"sync"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivermigrate"
 )
 
 //go:embed *.sql
@@ -101,6 +103,15 @@ func Run(ctx context.Context, conn *pgx.Conn) error {
 			return err
 		}
 		for _, item := range items[count:] {
+			if item.version == 4 {
+				migrator, err := rivermigrate.New(riverpgxv5.New(nil), &rivermigrate.Config{Schema: "screen_track_jobs"})
+				if err != nil {
+					return err
+				}
+				if _, err := migrator.MigrateTx(ctx, tx, rivermigrate.DirectionUp, &rivermigrate.MigrateOpts{TargetVersion: 8}); err != nil {
+					return fmt.Errorf("migrate media queue: %w", err)
+				}
+			}
 			if _, err := tx.Exec(ctx, item.sql, pgx.QueryExecModeSimpleProtocol); err != nil {
 				return fmt.Errorf("apply %s: %w", item.name, err)
 			}

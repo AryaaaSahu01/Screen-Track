@@ -15,6 +15,7 @@ import (
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/config"
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/httpapi"
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/identity"
+	"github.com/AryaaaSahu01/Screen-Track/server/internal/media"
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/store"
 )
 
@@ -43,6 +44,11 @@ func run(log *slog.Logger) error {
 	}
 
 	defer data.Pool.Close()
+	uploads, err := media.NewService(startup, cfg.Media, data.Pool, log)
+	if err != nil {
+		return err
+	}
+	defer uploads.Close()
 	provider, err := identity.Open(startup, cfg)
 	if err != nil {
 		return err
@@ -56,7 +62,8 @@ func run(log *slog.Logger) error {
 
 	defer listener.Close()
 	srv := &http.Server{
-		Handler:           httpapi.New(cfg, data, provider, log),
+		Handler:           httpapi.New(cfg, data, provider, log, uploads),
+		BaseContext:       func(net.Listener) context.Context { return life },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      22 * time.Second,

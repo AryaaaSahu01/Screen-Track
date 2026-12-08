@@ -370,6 +370,12 @@ func TestConfigurationLoadsEnvironment(t *testing.T) {
 		cfg.ReservationTTL != 12*time.Hour {
 		t.Fatal("configured time limits have incorrect values or units")
 	}
+	t.Run("private media root must be absolute", func(t *testing.T) {
+		t.Setenv("MEDIA_ROOT", "relative/public")
+		if _, err := config.Load(); err == nil {
+			t.Fatal("relative media root was accepted")
+		}
+	})
 	t.Run("client secret is required", func(t *testing.T) {
 		t.Setenv("OIDC_CLIENT_SECRET", "")
 		if _, err := config.Load(); err == nil {

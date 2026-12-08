@@ -9,3 +9,5 @@
 !db/migrations/**
 !internal/
 !internal/**
+!scripts/
+!scripts/install-ffprobe.sh

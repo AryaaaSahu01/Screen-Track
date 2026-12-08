@@ -20,17 +20,20 @@ import (
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/config"
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/db"
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/identity"
+	"github.com/AryaaaSahu01/Screen-Track/server/internal/media"
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/store"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Server struct {
-	cfg      config.Config
-	db       *store.Store
-	provider *identity.Provider
-	log      *slog.Logger
-	mux      *http.ServeMux
+	cfg              config.Config
+	db               *store.Store
+	provider         *identity.Provider
+	log              *slog.Logger
+	mux              *http.ServeMux
+	media            *media.Service
+	transferTimeouts map[string]time.Duration
 }
 
 type response struct {
@@ -104,8 +107,11 @@ type limit struct {
 	window time.Duration
 }
 
-func New(cfg config.Config, data *store.Store, provider *identity.Provider, logger *slog.Logger) *Server {
-	s := &Server{cfg: cfg, db: data, provider: provider, log: logger, mux: http.NewServeMux()}
+func New(cfg config.Config, data *store.Store, provider *identity.Provider, logger *slog.Logger, uploads ...*media.Service) *Server {
+	s := &Server{cfg: cfg, db: data, provider: provider, log: logger, mux: http.NewServeMux(), transferTimeouts: make(map[string]time.Duration)}
+	if len(uploads) > 0 {
+		s.media = uploads[0]
+	}
 	s.routes()
 	return s
 }
@@ -114,7 +120,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	output := &statusWriter{ResponseWriter: w}
 	id := identity.NewToken()[:22]
-	ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
+	_, pattern := s.mux.Handler(r)
+	timeout := 18 * time.Second
+	if special, ok := s.transferTimeouts[pattern]; ok {
+		timeout = special
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	r = r.WithContext(ctx)
 	w.Header().Set("X-Request-ID", id)

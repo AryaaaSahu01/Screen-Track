@@ -27,7 +27,7 @@ type recordingView struct {
 func viewRecording(row db.ScreenTrackRecording) recordingView {
 	return recordingView{
 		ID: row.ID, WorkspaceID: row.WorkspaceID, AccountID: row.AccountID, Mode: row.Mode,
-		Status: row.Status, StartedAt: row.StartedAt, ActiveMS: row.ActiveMs, ClosedAt: row.ClosedAt,
+		Status: row.Status, StartedAt: row.StartedAt, ActiveMS: row.ActiveMs, ClosedAt: row.ClosedAt, CloudPlayable: row.CloudPlayable,
 	}
 }
 
@@ -385,7 +385,7 @@ func listRecordings(r *http.Request, q *db.Queries, _ db.BindSessionRow, w db.Ge
 	for _, row := range rows {
 		items = append(items, recordingView{
 			ID: row.ID, WorkspaceID: row.WorkspaceID, AccountID: row.AccountID, Mode: row.Mode,
-			Status: row.Status, StartedAt: row.StartedAt, ActiveMS: row.ActiveMs, ClosedAt: row.ClosedAt,
+			Status: row.Status, StartedAt: row.StartedAt, ActiveMS: row.ActiveMs, ClosedAt: row.ClosedAt, CloudPlayable: row.CloudPlayable,
 		})
 	}
 	return jsonResponse(http.StatusOK, makePage(items, size, recordingCursor)), nil

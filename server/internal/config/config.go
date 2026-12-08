@@ -13,6 +13,7 @@ import (
 )
 
 type Config struct {
+	Media                Media
 	Addr                 string
 	Origin               string
 	Production           bool
@@ -104,6 +105,10 @@ func Load() (Config, error) {
 			return cfg, fmt.Errorf("OIDC_ALLOWED_EMAIL_DOMAINS contains and invalid domain")
 		}
 		cfg.AllowedDomains[domain] = true
+	}
+	cfg.Media, err = LoadMedia()
+	if err != nil {
+		return cfg, err
 	}
 	return cfg, nil
 }

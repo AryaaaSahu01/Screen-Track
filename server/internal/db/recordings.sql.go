@@ -14,7 +14,7 @@ import (
 const closeRecording = `-- name: CloseRecording :one
 UPDATE screen_track.recordings SET status = $3, active_ms = $5, closed_at = $4
 WHERE workspace_id = $1 AND id = $2 AND status = 'open'
-RETURNING workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at
+RETURNING workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable
 `
 
 type CloseRecordingParams struct {
@@ -46,6 +46,7 @@ func (q *Queries) CloseRecording(ctx context.Context, arg CloseRecordingParams) 
 		&i.MaxActiveMs,
 		&i.ActiveMs,
 		&i.ClosedAt,
+		&i.CloudPlayable,
 	)
 	return i, err
 }
@@ -88,7 +89,7 @@ func (q *Queries) GetLease(ctx context.Context) (GetLeaseRow, error) {
 }
 
 const getRecording = `-- name: GetRecording :one
-SELECT workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at
+SELECT workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable
 FROM screen_track.recordings WHERE workspace_id = $1 AND id = $2
 `
 
@@ -112,12 +113,13 @@ func (q *Queries) GetRecording(ctx context.Context, arg GetRecordingParams) (Scr
 		&i.MaxActiveMs,
 		&i.ActiveMs,
 		&i.ClosedAt,
+		&i.CloudPlayable,
 	)
 	return i, err
 }
 
 const listRecordings = `-- name: ListRecordings :many
-SELECT workspace_id, id, account_id, mode, status, started_at, active_ms, closed_at
+SELECT workspace_id, id, account_id, mode, status, started_at, active_ms, closed_at, cloud_playable
 FROM screen_track.recordings WHERE workspace_id = $1 AND status <> 'abandoned'
     AND ($2::timestamptz IS NULL OR
         (started_at >= $2::timestamptz - interval '26 hours'
@@ -141,14 +143,15 @@ type ListRecordingsParams struct {
 }
 
 type ListRecordingsRow struct {
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	ID          pgtype.UUID        `json:"id"`
-	AccountID   pgtype.UUID        `json:"account_id"`
-	Mode        string             `json:"mode"`
-	Status      string             `json:"status"`
-	StartedAt   pgtype.Timestamptz `json:"started_at"`
-	ActiveMs    pgtype.Int8        `json:"active_ms"`
-	ClosedAt    pgtype.Timestamptz `json:"closed_at"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	ID            pgtype.UUID        `json:"id"`
+	AccountID     pgtype.UUID        `json:"account_id"`
+	Mode          string             `json:"mode"`
+	Status        string             `json:"status"`
+	StartedAt     pgtype.Timestamptz `json:"started_at"`
+	ActiveMs      pgtype.Int8        `json:"active_ms"`
+	ClosedAt      pgtype.Timestamptz `json:"closed_at"`
+	CloudPlayable bool               `json:"cloud_playable"`
 }
 
 func (q *Queries) ListRecordings(ctx context.Context, arg ListRecordingsParams) ([]ListRecordingsRow, error) {
@@ -177,6 +180,7 @@ func (q *Queries) ListRecordings(ctx context.Context, arg ListRecordingsParams) 
 			&i.StartedAt,
 			&i.ActiveMs,
 			&i.ClosedAt,
+			&i.CloudPlayable,
 		); err != nil {
 			return nil, err
 		}
@@ -317,7 +321,7 @@ func (q *Queries) RemoveMatchingLease(ctx context.Context, arg RemoveMatchingLea
 const resumeRecording = `-- name: ResumeRecording :one
 UPDATE screen_track.recordings SET capture_id = $3
 WHERE workspace_id = $1 AND id = $2 AND status = 'open'
-RETURNING workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at
+RETURNING workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable
 `
 
 type ResumeRecordingParams struct {
@@ -341,6 +345,7 @@ func (q *Queries) ResumeRecording(ctx context.Context, arg ResumeRecordingParams
 		&i.MaxActiveMs,
 		&i.ActiveMs,
 		&i.ClosedAt,
+		&i.CloudPlayable,
 	)
 	return i, err
 }
@@ -348,7 +353,7 @@ func (q *Queries) ResumeRecording(ctx context.Context, arg ResumeRecordingParams
 const startRecording = `-- name: StartRecording :one
 INSERT INTO screen_track.recordings (workspace_id, id, account_id, capture_id, mode, started_at, reserved_until, max_active_ms)
 VALUES ($1, $2, screen_track.actor_id(), $3, $4, $5, $6, $7)
-RETURNING workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at
+RETURNING workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable
 `
 
 type StartRecordingParams struct {
@@ -384,6 +389,7 @@ func (q *Queries) StartRecording(ctx context.Context, arg StartRecordingParams) 
 		&i.MaxActiveMs,
 		&i.ActiveMs,
 		&i.ClosedAt,
+		&i.CloudPlayable,
 	)
 	return i, err
 }

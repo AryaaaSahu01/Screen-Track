@@ -7,6 +7,7 @@ import (
 )
 
 func (s *Server) routes() {
+	s.mediaRoutes()
 	s.handle("GET /health", func(_ *http.Request) (response, error) {
 		return jsonResponse(http.StatusOK, map[string]string{"status": "ok"}), nil
 	})
@@ -63,6 +64,14 @@ func (s *Server) ready(r *http.Request) (response, error) {
 
 	if err := s.db.Ready(ctx); err != nil {
 		return jsonResponse(http.StatusServiceUnavailable, map[string]string{"status": "unavailable"}), nil
+	}
+	if s.cfg.Media.Enabled() {
+		if s.media == nil {
+			return jsonResponse(http.StatusServiceUnavailable, map[string]string{"status": "unavailable"}), nil
+		}
+		if err := s.media.Ready(ctx); err != nil {
+			return jsonResponse(http.StatusServiceUnavailable, map[string]string{"status": "unavailable"}), nil
+		}
 	}
 	return jsonResponse(http.StatusOK, map[string]string{"status": "ready"}), nil
 }

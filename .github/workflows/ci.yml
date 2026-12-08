@@ -49,20 +49,58 @@ jobs:
             gofmt -d .
             exit 1
           fi
+      - name: Provision native ffprobe only
+        run: sudo sh scripts/install-ffprobe.sh
       - run: go vet ./...
       - name: Bootstrap isolated PostgreSQL roles
         run: |
           docker exec -i ${{ job.services.postgres.id }}\
             env SCREEN_TRACK_OWNER_PASSWORD=ci-schema-password SCREEN_TRACK_APP_PASSWORD=ci-api-password \
             psql -X -v ON_ERROR_STOP=1 -U postgres -d screen_track_test < db/bootstrap.sql
+          docker exec -i ${{ job.services.postgres.id }} \
+            env SCREEN_TRACK_WORKER_PASSWORD=ci-media-password \
+            psql -X -v ON_ERROR_STOP=1 -U postgres -d screen_track_test < db/provision-media-worker.sql
       - name: Run backend tests with PostgreSQL
         env:
           INTEGRATION_OWNER_DATABASE_URL: postgres://screen_track_owner:ci-schema-password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/screen_track_test?sslmode=disable
           INTEGRATION_APP_DATABASE_URL: postgres://screen_track_app:ci-api-password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/screen_track_test?sslmode=disable
+          GOFLAGS: -p=1 # Packages share the isolated integration database; in-test concurrency remains exercised.
+          INTEGRATION_WORKER_DATABASE_URL: postgres://screen_track_media_worker:ci-media-password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/screen_track_test?sslmode=disable
+          MEDIA_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          MEDIA_TEST_BACKUP_DATABASE: screen_track_media_backup_test
+          MEDIA_TEST_RESTORE_DATABASE: screen_track_media_restore_test
+          INTEGRATION_BACKUP_OWNER_DATABASE_URL: postgres://screen_track_owner:ci-schema-password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/screen_track_media_backup_test?sslmode=disable
+          INTEGRATION_BACKUP_APP_DATABASE_URL: postgres://screen_track_app:ci-api-password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/screen_track_media_backup_test?sslmode=disable
+          INTEGRATION_BACKUP_WORKER_DATABASE_URL: postgres://screen_track_media_worker:ci-media-password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/screen_track_media_backup_test?sslmode=disable
+          INTEGRATION_RESTORE_OWNER_DATABASE_URL: postgres://screen_track_owner:ci-schema-password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/screen_track_media_restore_test?sslmode=disable
+          INTEGRATION_RESTORE_APP_DATABASE_URL: postgres://screen_track_app:ci-api-password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/screen_track_media_restore_test?sslmode=disable
+          INTEGRATION_RESTORE_WORKER_DATABASE_URL: postgres://screen_track_media_worker:ci-media-password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/screen_track_media_restore_test?sslmode=disable
         run: |
           test -n "$INTEGRATION_OWNER_DATABASE_URL"
           test -n "$INTEGRATION_APP_DATABASE_URL"
-          go test -race -count=1 -v ./...
+          test -n "$INTEGRATION_WORKER_DATABASE_URL"
+          /usr/local/bin/ffprobe -version
+          # The real free-space regression requires its own bounded IPC tmpfs.
+          # Reuse the existing Go/native-probe build stage, without new tools.
+          image="screen-track-media-check:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          export MEDIA_TEST_GO_CONTAINER="screen-track-media-check-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          MEDIA_TEST_GO_USER="$(id -u):$(id -g)"
+          export MEDIA_TEST_GO_USER
+          controls=$(mktemp -d "${RUNNER_TEMP}/screen-track-media-control.XXXXXX")
+          export MEDIA_TEST_CONTROL_HOST="$controls/run"
+          export INTEGRATION_RESTORE_CONTROL=/evidence/run
+          export INTEGRATION_RESTORE_ROOT=/tmp/screen-track-lifecycle-ci
+          docker build --pull=false --target native-probe -t "$image" .
+          docker run -d --pull=never --name "$MEDIA_TEST_GO_CONTAINER" \
+            --network=host --shm-size=64m --user "$MEDIA_TEST_GO_USER" \
+            --cap-drop=ALL --security-opt=no-new-privileges \
+            --mount "type=bind,source=${GITHUB_WORKSPACE}/server,target=/src" \
+            --mount "type=bind,source=$(go env GOMODCACHE),target=/go/pkg/mod,readonly" \
+            --mount "type=bind,source=$controls,target=/evidence" \
+            --workdir /src "$image" sleep infinity
+          trap 'docker stop --time 25 "$MEDIA_TEST_GO_CONTAINER" >/dev/null' EXIT
+          sed -i 's/\r$//' scripts/test-media-backend.sh
+          sh scripts/test-media-backend.sh
       - run: go build ./...
 
   frontend: 
