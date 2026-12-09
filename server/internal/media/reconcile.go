@@ -259,6 +259,15 @@ func (s *Service) reconcileObject(ctx context.Context, u db.ScreenTrackMediaUplo
 		}
 		return s.ensureJob(ctx, u, "validate", time.Time{})
 	case "ready":
+		if u.Representation == "encrypted_v1" {
+			if err := s.VerifyEncrypted(ctx, u, false); err != nil {
+				_, _, stateErr := s.action(ctx, u, "unavailable", "")
+				if stateErr != nil {
+					return stateErr
+				}
+				return err
+			}
+		}
 		if err := s.Storage.Verify(ctx, object); err != nil {
 			if missingOrCorrupt(err) {
 				_, _, err = s.action(ctx, u, "unavailable", "")
@@ -286,6 +295,11 @@ func (s *Service) reconcileObject(ctx context.Context, u db.ScreenTrackMediaUplo
 			return err
 		}
 		if u.ValidatedOnce {
+			if u.Representation == "encrypted_v1" {
+				if err := s.VerifyEncrypted(ctx, u, false); err != nil {
+					return err
+				}
+			}
 			_, _, err := s.action(ctx, u, "restore_ready", "")
 			return err
 		}

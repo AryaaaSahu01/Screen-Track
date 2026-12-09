@@ -4,18 +4,18 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
-const directory = new URL('../../tmp/rendering/', import.meta.url)
+const directory = process.env.SCREEN_TRACK_EVIDENCE ? pathToFileURL(process.env.SCREEN_TRACK_EVIDENCE + '/') : new URL('../../tmp/rendering/', import.meta.url)
 const origin = process.env.SCREEN_TRACK_ORIGIN || 'http://127.0.0.1:5173'
 await mkdir(directory, { recursive: true })
 const browser = await chromium.launch({
   executablePath: process.env.SCREEN_TRACK_CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   headless: false,
 })
-const result = { fixtureEvidence: true, pages: 0, groups: [], measurements: {}, pageErrors: [], consoleErrors: [], requests: [], requestFailures: [], unexpectedMutations: [] }
+const result = { browserVersion: await browser.version(), fixtureEvidence: true, pages: 0, groups: [], measurements: {}, pageErrors: [], consoleErrors: [], requests: [], requestFailures: [], unexpectedMutations: [] }
 const personal = { id: '22222222-2222-4222-8222-222222222222', kind: 'personal', name: 'Rendering fixture personal', time_zone: 'UTC', owner_id: '11111111-1111-4111-8111-111111111111', created_at: '2026-12-08T00:00:00Z', role: 'owner' }
 const business = { ...personal, id: '33333333-3333-4333-8333-333333333333', kind: 'business', name: 'Long workspace '.repeat(8).slice(0, 120), role: 'reviewer' }
 const user = { id: personal.owner_id, email: 'rendering-fixture@example.test', display_name: 'Rendering verification fixture', elevated: false }
@@ -42,6 +42,7 @@ async function fixturePage(context, signedIn = true) {
       return route.fulfill({ status: 405, json: { code: 'fixture_read_only', message: 'Rendering fixture must not submit mutations' } })
     }
     const error = { code: 'unauthenticated', message: 'Controlled signed-out fixture', request_id: 'rendering-fixture' }
+    if (path === '/api/v1/me/signing-keys') return route.fulfill({ json: { items: [] } })
     if (path === '/api/v1/me') return route.fulfill({ status: signedIn ? 200 : 401, json: signedIn ? user : error })
     if (path === '/api/v1/workspaces') return route.fulfill({ json: { items: [personal, business] } })
     const workspace = [personal, business].find(item => path === `/api/v1/workspaces/${item.id}`)
@@ -161,6 +162,8 @@ async function exerciseLayout(page, label) {
   for (const name of ['Confirm identity', 'Sign out']) await reachable(page, page.getByRole('button', { name, exact: true }))
   await reachable(page, page.getByRole('button', { name: 'Refresh', exact: true }))
   await reachable(page, page.locator('.preview-footnote'))
+  for(const name of ['Start recording','Choose folder','Use browser-private storage','Refresh local recordings'])await reachable(page,page.getByRole('button',{name,exact:true}))
+  for(const name of ['Mode','Quality'])await reachable(page,page.getByLabel(name,{exact:true}))
   const longChoice = page.getByRole('navigation', { name: 'Workspace selection' }).getByRole('button', { name: new RegExp(business.name) })
   await longChoice.click()
   await page.getByRole('heading', { level: 1, name: business.name, exact: true }).waitFor()

@@ -308,13 +308,19 @@ func (w *validationWorker) Work(ctx context.Context, job *river.Job[JobArgs]) er
 		if args.Operation != "validate" || u.State != "queued" {
 			return nil
 		}
-		if err := w.probe.CheckBinary(ctx); err != nil {
-			return ErrStorageUnavailable
+		if u.Representation == "plaintext" {
+			if err := w.probe.CheckBinary(ctx); err != nil {
+				return ErrStorageUnavailable
+			}
 		}
 		object := ObjectFor(u)
 		err = w.service.Storage.Verify(ctx, object)
 		if err == nil {
-			err = w.probe.Check(ctx, w.service.Storage, object, u.ContentType, Manifest{Width: u.ManifestWidth, Height: u.ManifestHeight, DurationMS: u.ManifestDurationMs})
+			if u.Representation == "encrypted_v1" {
+				err = w.service.VerifyEncrypted(ctx, u, true)
+			} else {
+				err = w.probe.Check(ctx, w.service.Storage, object, u.ContentType, Manifest{Width: u.ManifestWidth, Height: u.ManifestHeight, DurationMS: u.ManifestDurationMs})
+			}
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -325,6 +331,10 @@ func (w *validationWorker) Work(ctx context.Context, job *river.Job[JobArgs]) er
 			case errors.Is(err, ErrDigest), errors.Is(err, ErrLength):
 				_, err = w.transition(ctx, u, "unavailable", "")
 				return err
+			case errors.Is(err, ErrEncryptedClaim):
+				code = "invalid_signature"
+			case errors.Is(err, ErrSignerRevoked):
+				code = "signing_key_revoked"
 			case IsInvalidMedia(err):
 				code = "invalid_media"
 			case job.Attempt >= job.MaxAttempts:
@@ -340,8 +350,10 @@ func (w *validationWorker) Work(ctx context.Context, job *river.Job[JobArgs]) er
 		if err := w.service.Storage.Health(); err != nil {
 			return err
 		}
-		if err := w.probe.CheckBinary(ctx); err != nil {
-			return ErrStorageUnavailable
+		if u.Representation == "plaintext" {
+			if err := w.probe.CheckBinary(ctx); err != nil {
+				return ErrStorageUnavailable
+			}
 		}
 		if err = w.service.Storage.Seal(object); err != nil {
 			return errors.New("validated media publication unavailable")

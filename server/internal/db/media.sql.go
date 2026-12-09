@@ -13,7 +13,7 @@ import (
 
 const advanceMediaUpload = `-- name: AdvanceMediaUpload :one
 UPDATE screen_track.media_uploads SET received_bytes=received_bytes+$1::bigint
-WHERE id=$2::uuid AND received_bytes=$3::bigint AND state='uploading' RETURNING id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from
+WHERE id=$2::uuid AND received_bytes=$3::bigint AND state='uploading' RETURNING id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from, representation, verification
 `
 
 type AdvanceMediaUploadParams struct {
@@ -54,13 +54,15 @@ func (q *Queries) AdvanceMediaUpload(ctx context.Context, arg AdvanceMediaUpload
 		&i.RepairAttempts,
 		&i.RecoveryError,
 		&i.RecoveryFrom,
+		&i.Representation,
+		&i.Verification,
 	)
 	return i, err
 }
 
 const cancelMediaUpload = `-- name: CancelMediaUpload :one
 UPDATE screen_track.media_uploads SET state='cancelled',generation=generation+1,state_changed_at=clock_timestamp()
-WHERE id=$1 AND state IN ('uploading','queued','rejected') RETURNING id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from
+WHERE id=$1 AND state IN ('uploading','queued','rejected') RETURNING id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from, representation, verification
 `
 
 func (q *Queries) CancelMediaUpload(ctx context.Context, id pgtype.UUID) (ScreenTrackMediaUpload, error) {
@@ -95,6 +97,8 @@ func (q *Queries) CancelMediaUpload(ctx context.Context, id pgtype.UUID) (Screen
 		&i.RepairAttempts,
 		&i.RecoveryError,
 		&i.RecoveryFrom,
+		&i.Representation,
+		&i.Verification,
 	)
 	return i, err
 }
@@ -114,8 +118,8 @@ func (q *Queries) CommitMediaChunk(ctx context.Context, arg CommitMediaChunkPara
 }
 
 const createMediaUpload = `-- name: CreateMediaUpload :one
-INSERT INTO screen_track.media_uploads(id,workspace_id,recording_id,account_id,request_id,artifact,content_type,total_bytes,sha256,manifest_width,manifest_height,manifest_duration_ms,chunk_bytes,staging_reserved_bytes,storage_reserved_bytes,expires_at)
-VALUES($1,$2,$3,screen_track.actor_id(),$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from
+INSERT INTO screen_track.media_uploads(id,workspace_id,recording_id,account_id,request_id,artifact,content_type,representation,total_bytes,sha256,manifest_width,manifest_height,manifest_duration_ms,chunk_bytes,staging_reserved_bytes,storage_reserved_bytes,expires_at)
+VALUES($1,$2,$3,screen_track.actor_id(),$4,$5,$6,$16::text,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from, representation, verification
 `
 
 type CreateMediaUploadParams struct {
@@ -134,6 +138,7 @@ type CreateMediaUploadParams struct {
 	StagingReservedBytes int64              `json:"staging_reserved_bytes"`
 	StorageReservedBytes int64              `json:"storage_reserved_bytes"`
 	ExpiresAt            pgtype.Timestamptz `json:"expires_at"`
+	Representation       string             `json:"representation"`
 }
 
 func (q *Queries) CreateMediaUpload(ctx context.Context, arg CreateMediaUploadParams) (ScreenTrackMediaUpload, error) {
@@ -153,6 +158,7 @@ func (q *Queries) CreateMediaUpload(ctx context.Context, arg CreateMediaUploadPa
 		arg.StagingReservedBytes,
 		arg.StorageReservedBytes,
 		arg.ExpiresAt,
+		arg.Representation,
 	)
 	var i ScreenTrackMediaUpload
 	err := row.Scan(
@@ -184,6 +190,8 @@ func (q *Queries) CreateMediaUpload(ctx context.Context, arg CreateMediaUploadPa
 		&i.RepairAttempts,
 		&i.RecoveryError,
 		&i.RecoveryFrom,
+		&i.Representation,
+		&i.Verification,
 	)
 	return i, err
 }
@@ -231,7 +239,7 @@ func (q *Queries) GetMediaRequest(ctx context.Context, requestID pgtype.UUID) (S
 }
 
 const getMediaUpload = `-- name: GetMediaUpload :one
-SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from FROM screen_track.media_uploads WHERE workspace_id=$1 AND recording_id=$2 AND id=$3
+SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from, representation, verification FROM screen_track.media_uploads WHERE workspace_id=$1 AND recording_id=$2 AND id=$3
 `
 
 type GetMediaUploadParams struct {
@@ -272,6 +280,8 @@ func (q *Queries) GetMediaUpload(ctx context.Context, arg GetMediaUploadParams) 
 		&i.RepairAttempts,
 		&i.RecoveryError,
 		&i.RecoveryFrom,
+		&i.Representation,
+		&i.Verification,
 	)
 	return i, err
 }
@@ -386,7 +396,7 @@ func (q *Queries) LockMediaBudget(ctx context.Context) error {
 }
 
 const lockMediaUpload = `-- name: LockMediaUpload :one
-SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from FROM screen_track.media_uploads WHERE workspace_id=$1 AND recording_id=$2 AND id=$3 FOR UPDATE
+SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from, representation, verification FROM screen_track.media_uploads WHERE workspace_id=$1 AND recording_id=$2 AND id=$3 FOR UPDATE
 `
 
 type LockMediaUploadParams struct {
@@ -427,6 +437,8 @@ func (q *Queries) LockMediaUpload(ctx context.Context, arg LockMediaUploadParams
 		&i.RepairAttempts,
 		&i.RecoveryError,
 		&i.RecoveryFrom,
+		&i.Representation,
+		&i.Verification,
 	)
 	return i, err
 }
@@ -493,7 +505,7 @@ func (q *Queries) MediaWorkerReady(ctx context.Context) (bool, error) {
 }
 
 const queueMediaUpload = `-- name: QueueMediaUpload :one
-UPDATE screen_track.media_uploads SET state='queued',state_changed_at=clock_timestamp() WHERE id=$1 AND state='uploading' AND received_bytes=total_bytes RETURNING id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from
+UPDATE screen_track.media_uploads SET state='queued',state_changed_at=clock_timestamp() WHERE id=$1 AND state='uploading' AND received_bytes=total_bytes RETURNING id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from, representation, verification
 `
 
 func (q *Queries) QueueMediaUpload(ctx context.Context, id pgtype.UUID) (ScreenTrackMediaUpload, error) {
@@ -528,12 +540,14 @@ func (q *Queries) QueueMediaUpload(ctx context.Context, id pgtype.UUID) (ScreenT
 		&i.RepairAttempts,
 		&i.RecoveryError,
 		&i.RecoveryFrom,
+		&i.Representation,
+		&i.Verification,
 	)
 	return i, err
 }
 
 const readyMediaArtifact = `-- name: ReadyMediaArtifact :one
-SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from FROM screen_track.media_uploads WHERE workspace_id=$1 AND recording_id=$2 AND artifact=$3 AND state IN('ready','unavailable')
+SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from, representation, verification FROM screen_track.media_uploads WHERE workspace_id=$1 AND recording_id=$2 AND artifact=$3 AND state IN('ready','unavailable')
 `
 
 type ReadyMediaArtifactParams struct {
@@ -574,13 +588,15 @@ func (q *Queries) ReadyMediaArtifact(ctx context.Context, arg ReadyMediaArtifact
 		&i.RepairAttempts,
 		&i.RecoveryError,
 		&i.RecoveryFrom,
+		&i.Representation,
+		&i.Verification,
 	)
 	return i, err
 }
 
 const rejectMediaUpload = `-- name: RejectMediaUpload :one
 UPDATE screen_track.media_uploads SET state='rejected',rejection_code=$2,state_changed_at=clock_timestamp()
-WHERE id=$1 AND state='uploading' RETURNING id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from
+WHERE id=$1 AND state='uploading' RETURNING id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from, representation, verification
 `
 
 type RejectMediaUploadParams struct {
@@ -620,6 +636,8 @@ func (q *Queries) RejectMediaUpload(ctx context.Context, arg RejectMediaUploadPa
 		&i.RepairAttempts,
 		&i.RecoveryError,
 		&i.RecoveryFrom,
+		&i.Representation,
+		&i.Verification,
 	)
 	return i, err
 }
@@ -634,7 +652,7 @@ func (q *Queries) RemoveMediaWorkerHeartbeat(ctx context.Context, id pgtype.UUID
 }
 
 const workerMediaAction = `-- name: WorkerMediaAction :one
-SELECT screen_track.media_operational_action($1,$2,$3,$4)::boolean AS changed
+SELECT screen_track.media_encrypted_action($1,$2,$3,$4)::boolean AS changed
 `
 
 type WorkerMediaActionParams struct {
@@ -657,7 +675,7 @@ func (q *Queries) WorkerMediaAction(ctx context.Context, arg WorkerMediaActionPa
 }
 
 const workerMediaUpload = `-- name: WorkerMediaUpload :one
-SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from FROM screen_track.media_uploads WHERE id=$1 AND generation=$2
+SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from, representation, verification FROM screen_track.media_uploads WHERE id=$1 AND generation=$2
 `
 
 type WorkerMediaUploadParams struct {
@@ -697,6 +715,8 @@ func (q *Queries) WorkerMediaUpload(ctx context.Context, arg WorkerMediaUploadPa
 		&i.RepairAttempts,
 		&i.RecoveryError,
 		&i.RecoveryFrom,
+		&i.Representation,
+		&i.Verification,
 	)
 	return i, err
 }

@@ -49,8 +49,6 @@ jobs:
             gofmt -d .
             exit 1
           fi
-      - name: Provision native ffprobe only
-        run: sudo sh scripts/install-ffprobe.sh
       - run: go vet ./...
       - name: Bootstrap isolated PostgreSQL roles
         run: |
@@ -79,7 +77,6 @@ jobs:
           test -n "$INTEGRATION_OWNER_DATABASE_URL"
           test -n "$INTEGRATION_APP_DATABASE_URL"
           test -n "$INTEGRATION_WORKER_DATABASE_URL"
-          /usr/local/bin/ffprobe -version
           # The real free-space regression requires its own bounded IPC tmpfs.
           # Reuse the existing Go/native-probe build stage, without new tools.
           image="screen-track-media-check:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -99,6 +96,9 @@ jobs:
             --mount "type=bind,source=$controls,target=/evidence" \
             --workdir /src "$image" sleep infinity
           trap 'docker stop --time 25 "$MEDIA_TEST_GO_CONTAINER" >/dev/null' EXIT
+          docker exec --user "$MEDIA_TEST_GO_USER" "$MEDIA_TEST_GO_CONTAINER" /usr/local/bin/ffprobe -version
+          docker exec --user "$MEDIA_TEST_GO_USER" "$MEDIA_TEST_GO_CONTAINER" sh -c \
+            'test "$(id -u)" != 0 && test -s /usr/local/share/screen-track/ffprobe/provenance.txt && ! command -v ffmpeg && cat /usr/local/share/screen-track/ffprobe/provenance.txt'
           sed -i 's/\r$//' scripts/test-media-backend.sh
           sh scripts/test-media-backend.sh
       - run: go build ./...
@@ -123,7 +123,6 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run check
-      - name: Report dependency advisories
+      - name: Check high and critical dependency advisories
         if: matrix.os == 'ubuntu-latest'
-        continue-on-error: true # Reports the documented upstream picomatch
         run: npm audit --audit-level=high

@@ -166,6 +166,7 @@ func TestMediaIngestion(t *testing.T) {
 		path := w + "/recordings/" + testUUID()
 		capture := testUUID()
 		who.hit(t, "PUT", path+"/capture", map[string]any{"capture_id": capture, "mode": mode, "max_active_ms": 10000}).expect(t, 201)
+		markLegacyRecording(t, admin, path) // this existing suite exercises pre-migration plaintext records
 		if status != "open" {
 			body := map[string]any{"capture_id": capture, "status": status}
 			if status == "local_finalized" {

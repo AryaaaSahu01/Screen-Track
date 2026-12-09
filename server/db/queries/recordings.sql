@@ -2,7 +2,7 @@
 SELECT clock_timestamp()::timestamptz AS now;
 
 -- name: GetRecording :one
-SELECT workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable
+SELECT workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable, media_protection, cloud_available
 FROM screen_track.recordings WHERE workspace_id = $1 AND id = $2;
 
 -- name: StartRecording :one
@@ -36,7 +36,7 @@ DELETE FROM screen_track.recording_leases WHERE account_id = screen_track.actor_
 AND workspace_id = $1 AND recording_id = $2 AND capture_id = $3;
 
 -- name: ListRecordings :many
-SELECT workspace_id, id, account_id, mode, status, started_at, active_ms, closed_at, cloud_playable
+SELECT workspace_id, id, account_id, mode, status, started_at, active_ms, closed_at, cloud_playable, media_protection, cloud_available
 FROM screen_track.recordings WHERE workspace_id = $1 AND status <> 'abandoned'
     AND (sqlc.narg(from_time)::timestamptz IS NULL OR
         (started_at >= sqlc.narg(from_time)::timestamptz - interval '26 hours'

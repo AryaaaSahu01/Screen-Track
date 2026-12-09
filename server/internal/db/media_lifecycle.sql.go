@@ -109,7 +109,7 @@ func (q *Queries) InitializeMediaStore(ctx context.Context, pStorage pgtype.UUID
 }
 
 const latestMediaArtifact = `-- name: LatestMediaArtifact :one
-SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from FROM screen_track.media_uploads WHERE workspace_id=$1 AND recording_id=$2 AND artifact=$3
+SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from, representation, verification FROM screen_track.media_uploads WHERE workspace_id=$1 AND recording_id=$2 AND artifact=$3
 ORDER BY created_at DESC,id DESC LIMIT 1
 `
 
@@ -151,12 +151,14 @@ func (q *Queries) LatestMediaArtifact(ctx context.Context, arg LatestMediaArtifa
 		&i.RepairAttempts,
 		&i.RecoveryError,
 		&i.RecoveryFrom,
+		&i.Representation,
+		&i.Verification,
 	)
 	return i, err
 }
 
 const listMediaRecovery = `-- name: ListMediaRecovery :many
-SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from FROM screen_track.media_uploads WHERE id>$1::uuid AND
+SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from, representation, verification FROM screen_track.media_uploads WHERE id>$1::uuid AND
 (state<>'deleted' OR staging_reserved_bytes>0 OR storage_reserved_bytes>0)
 ORDER BY id LIMIT $2::integer
 `
@@ -204,6 +206,8 @@ func (q *Queries) ListMediaRecovery(ctx context.Context, arg ListMediaRecoveryPa
 			&i.RepairAttempts,
 			&i.RecoveryError,
 			&i.RecoveryFrom,
+			&i.Representation,
+			&i.Verification,
 		); err != nil {
 			return nil, err
 		}
@@ -238,7 +242,7 @@ func (q *Queries) MediaStoreInitialized(ctx context.Context) (bool, error) {
 }
 
 const mediaUploadByID = `-- name: MediaUploadByID :one
-SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from FROM screen_track.media_uploads WHERE id=$1
+SELECT id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from, representation, verification FROM screen_track.media_uploads WHERE id=$1
 `
 
 func (q *Queries) MediaUploadByID(ctx context.Context, id pgtype.UUID) (ScreenTrackMediaUpload, error) {
@@ -273,6 +277,8 @@ func (q *Queries) MediaUploadByID(ctx context.Context, id pgtype.UUID) (ScreenTr
 		&i.RepairAttempts,
 		&i.RecoveryError,
 		&i.RecoveryFrom,
+		&i.Representation,
+		&i.Verification,
 	)
 	return i, err
 }

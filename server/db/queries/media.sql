@@ -12,8 +12,8 @@ INSERT INTO screen_track.media_requests(account_id,request_id,upload_id,operatio
 VALUES(screen_track.actor_id(),$1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING *;
 
 -- name: CreateMediaUpload :one
-INSERT INTO screen_track.media_uploads(id,workspace_id,recording_id,account_id,request_id,artifact,content_type,total_bytes,sha256,manifest_width,manifest_height,manifest_duration_ms,chunk_bytes,staging_reserved_bytes,storage_reserved_bytes,expires_at)
-VALUES($1,$2,$3,screen_track.actor_id(),$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *;
+INSERT INTO screen_track.media_uploads(id,workspace_id,recording_id,account_id,request_id,artifact,content_type,representation,total_bytes,sha256,manifest_width,manifest_height,manifest_duration_ms,chunk_bytes,staging_reserved_bytes,storage_reserved_bytes,expires_at)
+VALUES($1,$2,$3,screen_track.actor_id(),$4,$5,$6,sqlc.arg(representation)::text,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *;
 
 -- name: GetMediaUpload :one
 SELECT * FROM screen_track.media_uploads WHERE workspace_id=$1 AND recording_id=$2 AND id=$3;
@@ -59,7 +59,7 @@ SELECT * FROM screen_track.media_uploads WHERE workspace_id=$1 AND recording_id=
 SELECT * FROM screen_track.media_uploads WHERE id=$1 AND generation=$2;
 
 -- name: WorkerMediaAction :one
-SELECT screen_track.media_operational_action($1,$2,$3,$4)::boolean AS changed;
+SELECT screen_track.media_encrypted_action($1,$2,$3,$4)::boolean AS changed;
 
 -- name: MediaWorkerHeartbeat :exec
 INSERT INTO screen_track.media_worker_heartbeats(id,seen_at) VALUES($1,clock_timestamp())

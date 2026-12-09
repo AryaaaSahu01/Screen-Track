@@ -74,6 +74,7 @@ func TestLifecycleCleanupGraceAndRetry(t *testing.T) {
 	if err = os.Chmod(directory, 0500); err != nil {
 		t.Fatal(err)
 	}
+	defer os.Chmod(directory, 0700) // restore fixture access even after a failed assertion
 	tx, err = f.owner.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -84,10 +85,34 @@ func TestLifecycleCleanupGraceAndRetry(t *testing.T) {
 	if err = tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	waitMedia(t, func() bool {
-		u, err := db.New(f.owner).WorkerMediaUpload(t.Context(), db.WorkerMediaUploadParams{ID: blocked.ID, Generation: 1})
-		return err == nil && u.CleanupBlocked
-	})
+	// Lock contention consumes River attempts without consuming the durable
+	// filesystem cleanup budget. Eight attempts can schedule 126s of backoff
+	// (2+4+8+16+32+32+32); the generic20s condition timeout is not that contract.
+	func() {
+		deadline := time.NewTimer(150 * time.Second)
+		defer deadline.Stop()
+		tick := time.NewTicker(25 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			u, err := db.New(f.owner).WorkerMediaUpload(t.Context(), db.WorkerMediaUploadParams{ID: blocked.ID, Generation: 1})
+			if err != nil {
+				t.Fatal("cleanup state query failed", err)
+			}
+			if u.CleanupAttempts > int32(f.cfg.CleanupAttempts) || u.StorageReservedBytes == 0 {
+				t.Fatal("failed cleanup exceeded budget or released capacity")
+			}
+			if u.CleanupBlocked {
+				return
+			}
+			select {
+			case <-tick.C:
+			case <-deadline.C:
+				t.Fatal("cleanup did not exhaust its budget within the bounded retry schedule")
+			case <-t.Context().Done():
+				t.Fatal("cleanup test context ended")
+			}
+		}
+	}()
 	current, err := db.New(f.owner).WorkerMediaUpload(t.Context(), db.WorkerMediaUploadParams{ID: blocked.ID, Generation: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -206,8 +231,8 @@ func (f *lifecycleFixture) upload(t *testing.T, state string, committed bool) (d
 	if committed {
 		received = size
 	}
-	if _, err = f.owner.Exec(t.Context(), `INSERT INTO screen_track.recordings(workspace_id,id,account_id,capture_id,mode,status,started_at,reserved_until,max_active_ms,active_ms,closed_at)
- VALUES($1,$2,$3,$4,'fast','local_finalized',clock_timestamp(),clock_timestamp()+interval '1 hour',2000,2000,clock_timestamp())`, f.workspace, record, f.actor, NewID()); err != nil {
+	if _, err = f.owner.Exec(t.Context(), `INSERT INTO screen_track.recordings(workspace_id,id,account_id,capture_id,mode,status,started_at,reserved_until,max_active_ms,active_ms,closed_at,media_protection)
+ VALUES($1,$2,$3,$4,'fast','local_finalized',clock_timestamp(),clock_timestamp()+interval '1 hour',2000,2000,clock_timestamp(),'legacy_plaintext')`, f.workspace, record, f.actor, NewID()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = f.owner.Exec(t.Context(), `INSERT INTO screen_track.media_uploads(id,workspace_id,recording_id,account_id,request_id,artifact,content_type,total_bytes,sha256,manifest_width,manifest_height,manifest_duration_ms,chunk_bytes,received_bytes,state,staging_reserved_bytes,storage_reserved_bytes,expires_at)

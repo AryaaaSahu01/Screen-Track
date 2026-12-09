@@ -1,9 +1,10 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { recorderAssets } from './recorder-assets.ts'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), recorderAssets()],
   server: {
     port: 5173,
     strictPort: true,

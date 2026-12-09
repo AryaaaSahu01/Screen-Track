@@ -132,8 +132,8 @@ func TestRiverMediaWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := NewID()
-	if _, err = owner.Exec(t.Context(), `INSERT INTO screen_track.recordings(workspace_id,id,account_id,capture_id,mode,status,started_at,reserved_until,max_active_ms,active_ms,closed_at)
- VALUES($1,$2,$3,$4,'both','local_finalized',clock_timestamp(),clock_timestamp()+interval '1 hour',60000,60000,clock_timestamp())`, workspace, record, actor, NewID()); err != nil {
+	if _, err = owner.Exec(t.Context(), `INSERT INTO screen_track.recordings(workspace_id,id,account_id,capture_id,mode,status,started_at,reserved_until,max_active_ms,active_ms,closed_at,media_protection)
+ VALUES($1,$2,$3,$4,'both','local_finalized',clock_timestamp(),clock_timestamp()+interval '1 hour',60000,60000,clock_timestamp(),'legacy_plaintext')`, workspace, record, actor, NewID()); err != nil {
 		t.Fatal(err)
 	}
 	seed := func(artifact, file, mime string, duration int64, duplicate bool) db.ScreenTrackMediaUpload {

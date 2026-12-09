@@ -98,6 +98,7 @@ func TestMediaBackupRestore(t *testing.T) {
 	capture := testUUID()
 	recorder.hit(t, "PUT", rec+"/capture", map[string]any{"capture_id": capture, "mode": "fast", "max_active_ms": 10000}).expect(t, 201)
 	recorder.hit(t, "PUT", rec+"/finish", map[string]any{"capture_id": capture, "status": "local_finalized", "active_ms": 2000}).expect(t, 200)
+	markLegacyRecording(t, admin, rec) // retain the original pre-migration plaintext restore fixture
 	payload, err := os.ReadFile("../media/testdata/canvas-h264.mp4")
 	if err != nil {
 		t.Fatal(err)
@@ -109,6 +110,24 @@ func TestMediaBackupRestore(t *testing.T) {
 	mediaWait(t, func() bool {
 		return recorder.hit(t, "GET", rec, nil).expect(t, 200).object(t)["cloud_playable"] == true
 	})
+
+	// A second, newly created recording exercises ciphertext and public signing
+	// identity in the same real quiesced PostgreSQL+media snapshot as legacy video.
+	encryptedFixture := &encryptionFixture{admin: admin, worker: workerPool, uploads: uploads, cfg: cfg, api: api, issuer: issuer}
+	public, key := enrollFixtureKey(t, encryptedFixture, recorder)
+	encryptedRec, encryptedWorkspace := encryptedRecord(t, recorder, "fast")
+	encryptedDescriptor, encryptedBytes, _ := encryptedFixtureArtifact(t, recorder, encryptedWorkspace, encryptedRec, "fast", public, key)
+	encryptedID := recorder.hit(t, "POST", encryptedRec+"/encrypted-uploads", encryptedIntent(encryptedDescriptor)).expect(t, 201).object(t)["id"].(string)
+	encryptedPath := encryptedRec + "/uploads/" + encryptedID
+	mediaBinary(t, recorder.testBrowser, "PUT", encryptedPath+"/chunks/0", encryptedBytes, mediaChunkHeaders(testUUID(), encryptedBytes)).expect(t, 204)
+	recorder.hit(t, "POST", encryptedPath+"/complete", map[string]any{"request_id": testUUID()}).expect(t, 202)
+	mediaWait(t, func() bool {
+		return recorder.hit(t, "GET", encryptedRec, nil).expect(t, 200).object(t)["cloud_available"] == true
+	})
+	if recorder.hit(t, "GET", encryptedRec, nil).expect(t, 200).object(t)["cloud_playable"] != false {
+		t.Fatal("encrypted source mislabeled playable")
+	}
+
 	var sourceSHA, sourceState, sourceMarker, ledger string
 	var active int64
 	uploadID := upload[strings.LastIndex(upload, "/")+1:]
@@ -256,6 +275,37 @@ func TestMediaBackupRestore(t *testing.T) {
 	if err = restoredAdmin.QueryRow(t.Context(), "SELECT active_ms FROM screen_track.recordings WHERE id=$1", rec[strings.LastIndex(rec, "/")+1:]).Scan(&active); err != nil || active != 2000 {
 		t.Fatal("restore recharged recorded time", err)
 	}
+
+	encryptedUpload, err := db.New(restoredWorkerPool).MediaUploadByID(t.Context(), parseRestoreUUID(t, encryptedID))
+	if err != nil || encryptedUpload.Representation != "encrypted_v1" || encryptedUpload.Verification != "ciphertext_signature" || encryptedUpload.State != "ready" {
+		t.Fatal("encrypted restored state", err)
+	}
+	encryptedPublic, err := db.New(restoredWorkerPool).GetMediaEncryption(t.Context(), encryptedUpload.ID)
+	if err != nil {
+		t.Fatal("restored signing identity", err)
+	}
+	if _, err = media.VerifyEncryption(encryptedUpload, encryptedPublic, false); err != nil {
+		t.Fatal("restored public signature/context", err)
+	}
+	encryptedFull := mediaBinary(t, recorder.testBrowser, "GET", encryptedRec+"/media/fast", nil, nil).expect(t, 200)
+	if !bytes.Equal(encryptedFull.raw, encryptedBytes) || mediaHash(encryptedFull.raw) != encryptedDescriptor.CiphertextSHA256 {
+		t.Fatal("encrypted restored checksum/delivery")
+	}
+	if len(mediaBinary(t, recorder.testBrowser, "HEAD", encryptedRec+"/media/fast", nil, nil).expect(t, 200).raw) != 0 {
+		t.Fatal("encrypted restore HEAD body")
+	}
+	if !bytes.Equal(mediaBinary(t, recorder.testBrowser, "GET", encryptedRec+"/media/fast", nil, map[string]string{"Range": "bytes=3-19"}).expect(t, 206).raw, encryptedBytes[3:20]) {
+		t.Fatal("encrypted restored range")
+	}
+	recorder.hit(t, "GET", encryptedRec+"/media/fast/encryption", nil).expect(t, 200)
+	outsider.hit(t, "GET", encryptedRec+"/media/fast", nil).expect(t, 404)
+	makeBrowser(t, restoredAPI.URL).hit(t, "GET", encryptedRec+"/media/fast", nil).expect(t, 401)
+	encryptedDetails := recorder.hit(t, "GET", encryptedRec, nil).expect(t, 200).object(t)
+	if encryptedDetails["active_ms"] != float64(2000) || encryptedDetails["cloud_available"] != true || encryptedDetails["cloud_playable"] != false {
+		t.Fatal("encrypted restore changed quota/availability")
+	}
+	t.Log("encrypted native restore: public signer + bound signature, exact ciphertext SHA, GET/HEAD/ranges, private access and unchanged quota; server performs no decryption")
+
 	t.Log("quiesced native PostgreSQL+media restore: ledger, identity, persisted session, authorized metadata, SHA-256, GET/HEAD/range, outsider404, anonymous401 and unchanged active_ms verified")
 }
 

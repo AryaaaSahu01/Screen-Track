@@ -7,17 +7,30 @@ import {
 
 type Phase = 'idle' | 'choosing' | 'previewing'
 
-export function CapturePreview({ onPhaseChange }: { onPhaseChange?: (phase: Phase) => void }) {
+export function CapturePreview({ onPhaseChange, recordingStream }: { onPhaseChange?: (phase: Phase) => void; recordingStream?: MediaStream | null }) {
     const [phase, setPhase] = useState<Phase>('idle')
     const [error, setError] = useState<string | null>(null)
+    const [ownStream, setOwnStream] = useState<MediaStream | null>(null)
+    const visiblePhase: Phase = recordingStream ? 'previewing' : phase === 'previewing' && !ownStream?.active ? 'idle' : phase
     const videoRef = useRef<HTMLVideoElement | null>(null)
     const streamRef = useRef<MediaStream | null>(null)
     const requestVersionRef = useRef(0)
 
     useEffect(() => {
-        onPhaseChange?.(phase)
+        onPhaseChange?.(visiblePhase)
         return () => onPhaseChange?.('idle')
-    }, [phase, onPhaseChange])
+    }, [visiblePhase, onPhaseChange])
+
+    useEffect(() => {
+        const video = videoRef.current
+        if (!video || !recordingStream) return
+        // Recording stream belongs to the engine. Detaching this preview never stops it.
+        stopDisplayCapture(streamRef.current)
+        streamRef.current = null
+        requestVersionRef.current += 1
+        video.srcObject = recordingStream
+        return () => { if (video.srcObject === recordingStream) video.srcObject = null }
+    }, [recordingStream])
 
     useEffect(()=>{
         const video = videoRef.current
@@ -36,10 +49,11 @@ export function CapturePreview({ onPhaseChange }: { onPhaseChange?: (phase: Phas
         stopDisplayCapture(stream)
         if (videoRef.current) videoRef.current.srcObject = null
         setPhase('idle')
+        setOwnStream(null)
     }
 
     async function startPreview() {
-        if (phase !== 'idle') return
+        if (visiblePhase !== 'idle') return
         const version = ++requestVersionRef.current
         setError(null)
         setPhase('choosing')
@@ -58,6 +72,7 @@ export function CapturePreview({ onPhaseChange }: { onPhaseChange?: (phase: Phas
             }
 
             streamRef.current = stream
+            setOwnStream(stream)
             video.srcObject = stream
             stream.getVideoTracks()[0].addEventListener('ended', () => {
                 if (streamRef.current === stream) stopPreview()
@@ -74,20 +89,20 @@ export function CapturePreview({ onPhaseChange }: { onPhaseChange?: (phase: Phas
             <div className="preview-heading"><h2 id="capture-heading">Screen preview</h2><span className="preview-label">Preview only</span></div>
             <p className="muted">Choose a screen, window or tab to preview.</p>
             <div className="actions">
-                <button type="button" onClick={startPreview} disabled={phase !== 'idle'}>
-                    {phase === 'choosing' ? 'Choose a source in the browser' : 'Choose a screen'}
+                <button type="button" onClick={startPreview} disabled={!!recordingStream || visiblePhase !== 'idle'}>
+                    {visiblePhase === 'choosing' ? 'Choose a source in the browser' : 'Choose a screen'}
                 </button>
-                <button type="button" className="secondary" onClick={stopPreview} disabled={phase !== 'previewing'}>
+                <button type="button" className="secondary" onClick={stopPreview} disabled={!!recordingStream || visiblePhase !== 'previewing'}>
                     Stop preview
                 </button>
             </div>
-            <p className="preview-status" role="status">{phase === 'idle' ? 'No screen selected' : phase === 'choosing' ? 'Waiting for your screen selection…' : 'Preview is live'}</p>
+            <p className="preview-status" role="status">{recordingStream ? 'Recording source preview' : visiblePhase === 'idle' ? 'No screen selected' : visiblePhase === 'choosing' ? 'Waiting for your screen selection…' : 'Preview is live'}</p>
             {error && <p role="alert">{error}</p>}
             <div className="preview-stage">
                 <video ref={videoRef} autoPlay muted playsInline aria-label="Selected screen preview" />
-                {phase !== 'previewing' && <div className="preview-placeholder" aria-hidden="true"><svg viewBox="0 0 40 40" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="5" y="6" width="30" height="22" rx="3" /><path d="M13 35h14M20 28v7" /></svg><span>Your screen preview will appear here</span></div>}
+                {!recordingStream && visiblePhase !== 'previewing' && <div className="preview-placeholder" aria-hidden="true"><svg viewBox="0 0 40 40" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="5" y="6" width="30" height="22" rx="3" /><path d="M13 35h14M20 28v7" /></svg><span>Your screen preview will appear here</span></div>}
             </div>
-            <p className="preview-footnote">Screen previews stay on this device. No recording is saved or exported.</p>
+            <p className="preview-footnote">This is a preview. Use Start recording to save encrypted samples locally.</p>
         </section>
     )
 }

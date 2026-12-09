@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict'
+import {createRequire} from 'node:module'
+import {writeFile} from 'node:fs/promises'
+const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE)
+const origin='http://127.0.0.1:4174'
+const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true})
+const context=await browser.newContext({viewport:{width:1366,height:768}}),page=await context.newPage()
+const result={realBackend:true,controlledIssuer:true,controlledScreen:true,leaseTTLSeconds:8,groups:[],expectedFailures:[],pageErrors:[],metrics:{}}
+page.setDefaultTimeout(20000);page.on('pageerror',e=>result.pageErrors.push(e.message))
+page.on('requestfailed',r=>result.expectedFailures.push({method:r.method(),path:new URL(r.url()).pathname}))
+await context.addInitScript(()=>{Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{const c=document.createElement('canvas');c.width=640;c.height=360;c.getContext('2d').fillRect(0,0,640,360);return c.captureStream(5)}})})
+try{
+ await page.goto(origin+'/__fixture/session').catch(e=>{if(!e.message.includes('ERR_ABORTED'))throw e});await page.goto(origin)
+ await page.getByRole('button',{name:/Real API browser fixture/}).click()
+ await page.getByRole('button',{name:'Enable encrypted uploads',exact:true}).click()
+ await page.getByRole('button',{name:'Start recording',exact:true}).click()
+ await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
+ await page.waitForTimeout(1600)
+ await context.setOffline(true)
+ await page.waitForTimeout(8000)
+ await page.getByText('Pending company admission — local only. Offline admission is not implemented.',{exact:true}).waitFor()
+ // The expired admitted recording must be finalized with already available local encoder assets.
+ await page.getByRole('button',{name:'Play local Fast',exact:true}).waitFor({timeout:15000})
+ result.groups.push('real lease expiry seals old admitted record and starts distinct pending local identity in original destination')
+ await context.setOffline(false)
+ await page.getByRole('button',{name:'Stop',exact:true}).click()
+ await page.waitForTimeout(1000)
+ const summary=await page.locator('.recording-list').innerText();result.metrics.summary=summary
+ assert.match(summary,/Pending company admission/)
+ assert.match(summary,/Company finalization is pending/)
+ assert.equal(await page.locator('.recording-list > li').count(),2)
+ result.groups.push('pending offline artifact retained without upload/admission; old admitted finalization remains retryable')
+ assert.deepEqual(result.pageErrors,[])
+}finally{await context.setOffline(false);await writeFile(new URL('../../tmp/recorder/lease-expiry.json',import.meta.url),JSON.stringify(result,null,2));await context.close();await browser.close()}
+console.log(JSON.stringify(result))

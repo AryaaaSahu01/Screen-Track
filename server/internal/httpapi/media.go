@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/db"
+	"github.com/AryaaaSahu01/Screen-Track/server/internal/encryptedmedia"
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/media"
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/store"
 	"github.com/jackc/pgx/v5"
@@ -36,6 +37,8 @@ func (s *Server) mediaRoutes() {
 		delivery = s.media.Config.DeliveryTimeout
 	}
 	s.mediaHandle("POST "+base+"/uploads", defaults, s.createMediaUpload)
+	s.mediaHandle("POST "+base+"/encrypted-uploads", defaults, s.createEncryptedMediaUpload)
+	s.mediaHandle("GET "+base+"/media/{artifact}/encryption", defaults, s.mediaEncryption)
 	s.mediaHandle("GET "+base+"/uploads/{upload}", defaults, s.mediaProgress)
 	s.mediaHandle("PUT "+base+"/uploads/{upload}/chunks/{offset}", transfer, s.writeMediaChunk)
 	s.mediaHandle("POST "+base+"/uploads/{upload}/complete", complete, s.completeMediaUpload)
@@ -248,6 +251,7 @@ type mediaIntent struct {
 	TotalBytes  int64          `json:"total_bytes"`
 	SHA256      string         `json:"sha256"`
 	Manifest    media.Manifest `json:"manifest"`
+	encrypted   *encryptedmedia.Descriptor
 }
 
 func mediaCreation(u db.ScreenTrackMediaUpload, generation int64, base string) response {
@@ -261,17 +265,29 @@ func (s *Server) createMediaUpload(_ http.ResponseWriter, r *http.Request) (resp
 	if err != nil {
 		return response{}, err
 	}
+	return s.createMediaIntent(r, body)
+}
+
+func (s *Server) createMediaIntent(r *http.Request, body mediaIntent) (response, error) {
 	request, err := mediaID(body.RequestID)
 	if err != nil {
 		return response{}, err
 	}
+	representation := "plaintext"
+	if body.encrypted != nil {
+		representation = "encrypted_v1"
+	}
+	base := r.URL.Path
+	if body.encrypted != nil {
+		base = encryptedCreationBase(r)
+	}
 	if body.Artifact != "fast" && body.Artifact != "screenshots" {
 		return response{}, invalid("Use fast or screenshots for artifact.")
 	}
-	if body.ContentType != "video/mp4" && body.ContentType != "video/webm" {
+	if body.encrypted == nil && body.ContentType != "video/mp4" && body.ContentType != "video/webm" {
 		return response{}, fail(415, "unsupported_media", "Use an encoded MP4 or WebM timelapse.")
 	}
-	if !mediaDigest(body.SHA256) || body.Manifest.Width < 1 || body.Manifest.Width > 7680 || body.Manifest.Height < 1 || body.Manifest.Height > 4320 || int64(body.Manifest.Width)*int64(body.Manifest.Height) > 33177600 || body.Manifest.DurationMS < 1 || body.Manifest.DurationMS > 86400000 {
+	if body.encrypted == nil && (!mediaDigest(body.SHA256) || body.Manifest.Width < 1 || body.Manifest.Width > 7680 || body.Manifest.Height < 1 || body.Manifest.Height > 4320 || int64(body.Manifest.Width)*int64(body.Manifest.Height) > 33177600 || body.Manifest.DurationMS < 1 || body.Manifest.DurationMS > 86400000) {
 		return response{}, invalid("Provide SHA-256 and valid output dimensions/duration.")
 	}
 	if body.TotalBytes < 1 {
@@ -287,7 +303,33 @@ func (s *Server) createMediaUpload(_ http.ResponseWriter, r *http.Request) (resp
 			if scope.recording.Mode != "both" && scope.recording.Mode != body.Artifact {
 				return invalid("The artifact does not match this recording's requested mode.")
 			}
-			fingerprint := mediaFingerprint([]any{scope.workspace.ID, scope.recording.ID, body})
+			if body.encrypted == nil && scope.recording.MediaProtection != "legacy_plaintext" {
+				return conflict("encrypted_media_required", "This recording requires the encrypted final-media path. Keep your local file.")
+			}
+			if body.encrypted != nil {
+				if scope.recording.MediaProtection != "encrypted_v1" {
+					return conflict("media_protection_conflict", "This legacy recording retains its original media protection.")
+				}
+				d := body.encrypted
+				if d.AccountID != scope.actor.ID.String() || d.WorkspaceID != scope.workspace.ID.String() || d.RecordingID != scope.recording.ID.String() || d.ArtifactID != request.String() || d.Artifact != body.Artifact || d.Generation != 1 {
+					return invalid("The signed artifact context must match this account, workspace, recording and creation intent.")
+				}
+				signer, err := q.LockActiveSigningKey(ctx, d.SigningKeyID)
+				if store.IsMissing(err) {
+					return fail(403, "signing_key_revoked", "Enroll an active account signing key before uploading.")
+				}
+				if err != nil {
+					return err
+				}
+				if err = d.Verify(signer.PublicKey); err != nil {
+					return invalid("The artifact signature is invalid.")
+				}
+			}
+			parts := []any{scope.workspace.ID, scope.recording.ID, body}
+			if body.encrypted != nil {
+				parts = append(parts, body.encrypted)
+			}
+			fingerprint := mediaFingerprint(parts)
 			if err := q.LockMediaBudget(ctx); err != nil {
 				return err
 			}
@@ -300,7 +342,7 @@ func (s *Server) createMediaUpload(_ http.ResponseWriter, r *http.Request) (resp
 				if err != nil {
 					return err
 				}
-				result = mediaCreation(u, prior.Generation, r.URL.Path)
+				result = mediaCreation(u, prior.Generation, base)
 				return nil
 			}
 			if !store.IsMissing(err) {
@@ -320,9 +362,18 @@ func (s *Server) createMediaUpload(_ http.ResponseWriter, r *http.Request) (resp
 			if reserve > available-s.media.Config.MinFreeBytes-usage.StagingBytes {
 				return media.ErrStoragePressure
 			}
-			u, err := q.CreateMediaUpload(ctx, db.CreateMediaUploadParams{ID: media.NewID(), WorkspaceID: scope.workspace.ID, RecordingID: scope.recording.ID, RequestID: request, Artifact: body.Artifact, ContentType: body.ContentType, TotalBytes: body.TotalBytes, Sha256: body.SHA256, ManifestWidth: body.Manifest.Width, ManifestHeight: body.Manifest.Height, ManifestDurationMs: body.Manifest.DurationMS, ChunkBytes: s.media.Config.ChunkBytes, StagingReservedBytes: reserve, StorageReservedBytes: body.TotalBytes, ExpiresAt: stamp(time.Now().Add(s.media.Config.UploadTTL))})
+			u, err := q.CreateMediaUpload(ctx, db.CreateMediaUploadParams{ID: media.NewID(), WorkspaceID: scope.workspace.ID, RecordingID: scope.recording.ID, RequestID: request, Artifact: body.Artifact, ContentType: body.ContentType, Representation: representation, TotalBytes: body.TotalBytes, Sha256: body.SHA256, ManifestWidth: body.Manifest.Width, ManifestHeight: body.Manifest.Height, ManifestDurationMs: body.Manifest.DurationMS, ChunkBytes: s.media.Config.ChunkBytes, StagingReservedBytes: reserve, StorageReservedBytes: body.TotalBytes, ExpiresAt: stamp(time.Now().Add(s.media.Config.UploadTTL))})
 			if err != nil {
 				return err
+			}
+			if body.encrypted != nil {
+				raw, err := json.Marshal(body.encrypted)
+				if err != nil {
+					return err
+				}
+				if err = q.InsertMediaEncryption(ctx, db.InsertMediaEncryptionParams{UploadID: u.ID, SigningKeyID: body.encrypted.SigningKeyID, SignedGeneration: body.encrypted.Generation, Descriptor: raw}); err != nil {
+					return err
+				}
 			}
 			if _, err = mediaClaim(ctx, q, request, u, "create", 0, fingerprint); err != nil {
 				return err
@@ -330,17 +381,18 @@ func (s *Server) createMediaUpload(_ http.ResponseWriter, r *http.Request) (resp
 			if err = s.media.Enqueue(ctx, tx, u, "expire", u.ExpiresAt.Time); err != nil {
 				return err
 			}
-			result = mediaCreation(u, u.Generation, r.URL.Path)
+			result = mediaCreation(u, u.Generation, base)
 			return nil
 		})
 	})
 	return result, err
 }
 
-func mediaProgressView(u db.ScreenTrackMediaUpload) any {
+func mediaProgressView(u db.ScreenTrackMediaUpload) map[string]any {
 	return map[string]any{
 		"id": u.ID, "request_id": u.RequestID, "artifact": u.Artifact, "generation": u.Generation, "state": u.State,
 		"total_bytes": u.TotalBytes, "received_bytes": u.ReceivedBytes, "chunk_bytes": u.ChunkBytes, "sha256": u.Sha256,
+		"representation": u.Representation, "verification": u.Verification,
 		"content_type": u.ContentType, "expires_at": u.ExpiresAt, "rejection_code": u.RejectionCode,
 		"manifest": media.Manifest{Width: u.ManifestWidth, Height: u.ManifestHeight, DurationMS: u.ManifestDurationMs},
 	}
@@ -351,12 +403,24 @@ func (s *Server) mediaProgress(_ http.ResponseWriter, r *http.Request) (response
 		return response{}, err
 	}
 	var u db.ScreenTrackMediaUpload
+	var descriptor json.RawMessage
 	err = s.mediaAuth(r, false, true, func(ctx context.Context, _ pgx.Tx, q *db.Queries, scope mediaScope) error {
 		var err error
 		u, err = mediaLookup(ctx, q, scope, id, false)
+		if err == nil && u.Representation == "encrypted_v1" {
+			e, loadErr := q.GetMediaEncryption(ctx, u.ID)
+			if loadErr != nil {
+				return loadErr
+			}
+			descriptor = json.RawMessage(e.Descriptor)
+		}
 		return err
 	})
-	return jsonResponse(200, mediaProgressView(u)), err
+	view := mediaProgressView(u)
+	if descriptor != nil {
+		view["encryption"] = descriptor
+	}
+	return jsonResponse(200, view), err
 }
 
 func (s *Server) writeMediaChunk(_ http.ResponseWriter, r *http.Request) (response, error) {
@@ -395,6 +459,9 @@ func (s *Server) writeMediaChunk(_ http.ResponseWriter, r *http.Request) (respon
 			if err != nil {
 				return err
 			}
+			if err = ensureEncryptedWritable(ctx, q, u); err != nil {
+				return err
+			}
 			if offset%u.ChunkBytes != 0 || offset >= u.TotalBytes || r.ContentLength != min(u.ChunkBytes, u.TotalBytes-offset) {
 				return conflict("upload_offset_conflict", "Use the authoritative next offset and exact chunk length.")
 			}
@@ -429,6 +496,9 @@ func (s *Server) writeMediaChunk(_ http.ResponseWriter, r *http.Request) (respon
 		return s.mediaAuth(r, true, true, func(ctx context.Context, _ pgx.Tx, q *db.Queries, scope mediaScope) error {
 			current, err := mediaLookup(ctx, q, scope, id, true)
 			if err != nil {
+				return err
+			}
+			if err = ensureEncryptedWritable(ctx, q, current); err != nil {
 				return err
 			}
 			if chunk.Committed {
@@ -474,6 +544,9 @@ func (s *Server) completeMediaUpload(_ http.ResponseWriter, r *http.Request) (re
 			var err error
 			u, err = mediaLookup(ctx, q, scope, id, true)
 			if err != nil {
+				return err
+			}
+			if err = ensureEncryptedWritable(ctx, q, u); err != nil {
 				return err
 			}
 			old, err := q.GetMediaRequest(ctx, request)
@@ -536,6 +609,9 @@ func (s *Server) completeMediaUpload(_ http.ResponseWriter, r *http.Request) (re
 		return s.mediaAuth(r, true, true, func(ctx context.Context, tx pgx.Tx, q *db.Queries, scope mediaScope) error {
 			current, err := mediaLookup(ctx, q, scope, id, true)
 			if err != nil {
+				return err
+			}
+			if err = ensureEncryptedWritable(ctx, q, current); err != nil {
 				return err
 			}
 			if current.State != "uploading" || current.Generation != u.Generation {
@@ -618,6 +694,15 @@ func (s *Server) deliverMedia(w http.ResponseWriter, r *http.Request) (response,
 			if current.State != "ready" {
 				return fail(503, "media_unavailable", "Validated media is temporarily unavailable.")
 			}
+			if current.Representation == "encrypted_v1" {
+				e, err := q.GetMediaEncryption(ctx, current.ID)
+				if err != nil {
+					return err
+				}
+				if _, err = media.VerifyEncryption(current, e, false); err != nil {
+					return fail(503, "media_unavailable", "The encrypted artifact claim is unavailable.")
+				}
+			}
 			if expected && (u.ID != current.ID || u.Generation != current.Generation) {
 				return notFound()
 			}
@@ -647,13 +732,19 @@ func (s *Server) deliverMedia(w http.ResponseWriter, r *http.Request) (response,
 		return response{}, nil
 	}
 	extension := ".mp4"
+	disposition := "inline"
+	if u.Representation == "encrypted_v1" {
+		extension = ".ste1"
+		disposition = "attachment"
+	}
 	if u.ContentType == "video/webm" {
 		extension = ".webm"
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", u.ContentType)
 	w.Header().Set("ETag", "\""+u.Sha256+"\"")
-	w.Header().Set("Content-Disposition", "inline; filename=\""+kind+extension+"\"")
+	w.Header().Set("Content-Disposition", disposition+"; filename=\""+kind+extension+"\"")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, kind+extension, u.CreatedAt.Time, file)
 	return response{}, nil
 }

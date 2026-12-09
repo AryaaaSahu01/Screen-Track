@@ -13,21 +13,23 @@ import (
 )
 
 type recordingView struct {
-	ID            pgtype.UUID        `json:"id"`
-	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
-	AccountID     pgtype.UUID        `json:"account_id"`
-	Mode          string             `json:"mode"`
-	Status        string             `json:"status"`
-	StartedAt     pgtype.Timestamptz `json:"started_at"`
-	ActiveMS      pgtype.Int8        `json:"active_ms"`
-	ClosedAt      pgtype.Timestamptz `json:"closed_at"`
-	CloudPlayable bool               `json:"cloud_playable"`
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	AccountID       pgtype.UUID        `json:"account_id"`
+	Mode            string             `json:"mode"`
+	Status          string             `json:"status"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	ActiveMS        pgtype.Int8        `json:"active_ms"`
+	ClosedAt        pgtype.Timestamptz `json:"closed_at"`
+	CloudPlayable   bool               `json:"cloud_playable"`
+	CloudAvailable  bool               `json:"cloud_available"`
+	MediaProtection string             `json:"media_protection"`
 }
 
 func viewRecording(row db.ScreenTrackRecording) recordingView {
 	return recordingView{
 		ID: row.ID, WorkspaceID: row.WorkspaceID, AccountID: row.AccountID, Mode: row.Mode,
-		Status: row.Status, StartedAt: row.StartedAt, ActiveMS: row.ActiveMs, ClosedAt: row.ClosedAt, CloudPlayable: row.CloudPlayable,
+		Status: row.Status, StartedAt: row.StartedAt, ActiveMS: row.ActiveMs, ClosedAt: row.ClosedAt, CloudPlayable: row.CloudPlayable, CloudAvailable: row.CloudAvailable, MediaProtection: row.MediaProtection,
 	}
 }
 
@@ -385,7 +387,7 @@ func listRecordings(r *http.Request, q *db.Queries, _ db.BindSessionRow, w db.Ge
 	for _, row := range rows {
 		items = append(items, recordingView{
 			ID: row.ID, WorkspaceID: row.WorkspaceID, AccountID: row.AccountID, Mode: row.Mode,
-			Status: row.Status, StartedAt: row.StartedAt, ActiveMS: row.ActiveMs, ClosedAt: row.ClosedAt, CloudPlayable: row.CloudPlayable,
+			Status: row.Status, StartedAt: row.StartedAt, ActiveMS: row.ActiveMs, ClosedAt: row.ClosedAt, CloudPlayable: row.CloudPlayable, CloudAvailable: row.CloudAvailable, MediaProtection: row.MediaProtection,
 		})
 	}
 	return jsonResponse(http.StatusOK, makePage(items, size, recordingCursor)), nil

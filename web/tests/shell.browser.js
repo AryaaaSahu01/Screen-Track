@@ -1,10 +1,10 @@
 // Run with the existing Playwright MCP browser_run_code_unsafe filename argument.
 // All /api responses here are controlled fixtures, not proof of provider or MFA behavior.
-async (rootPage) => {
+async (rootPage, options = {}) => {
   const assert = (value, message = 'Assertion failed') => { if (!value) throw new Error(message) }
   assert.equal = (actual, expected) => assert(actual === expected, `Expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`)
   assert.deepEqual = (actual, expected) => assert.equal(JSON.stringify(actual), JSON.stringify(expected))
-  const directory = 'C:/Users/working buddy/Desktop/project 2/tmp/shell'
+  const directory = options.evidenceDirectory || 'C:/Users/working buddy/Desktop/project 2/tmp/shell'
   const context = await rootPage.context().browser().newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light', reducedMotion: 'reduce' })
   const page = await context.newPage()
   const A = '11111111-1111-4111-8111-111111111111'
@@ -36,6 +36,7 @@ async (rootPage) => {
     calls.push(record)
     const json = (body, status = 200, headers = {}) => route.fulfill({ status, json: body, headers })
     if (path === '/api/v1/auth/login') return route.fulfill({ contentType: 'text/html', body: '<h1>Controlled provider fixture</h1><p>Document-navigation fixture only; no provider redirect is proven here.</p>' })
+    if (path === '/api/v1/me/signing-keys') return json({ items: [] })
     if (path === '/api/v1/me') return model.meStatus ? json(error(model.meStatus), model.meStatus) : model.account ? json({ ...users[model.account], elevated: model.elevated }) : json(error(401), 401)
     if (path === '/api/v1/auth/logout') { if (model.logoutStatus === 204) { model.account = null; return route.fulfill({ status: 204 }) } return json(error(model.logoutStatus), model.logoutStatus) }
     if (path === '/api/v1/auth/step-up') return json({ authorization_url: 'http://localhost:5173/fixture-provider' })

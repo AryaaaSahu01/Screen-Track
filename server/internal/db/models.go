@@ -71,6 +71,14 @@ type ScreenTrackMediaChunk struct {
 	Committed   bool        `json:"committed"`
 }
 
+type ScreenTrackMediaEncryption struct {
+	UploadID         pgtype.UUID `json:"upload_id"`
+	AccountID        pgtype.UUID `json:"account_id"`
+	SigningKeyID     string      `json:"signing_key_id"`
+	SignedGeneration int64       `json:"signed_generation"`
+	Descriptor       []byte      `json:"descriptor"`
+}
+
 type ScreenTrackMediaOrphan struct {
 	ID              pgtype.UUID        `json:"id"`
 	FirstSeenAt     pgtype.Timestamptz `json:"first_seen_at"`
@@ -87,6 +95,14 @@ type ScreenTrackMediaRequest struct {
 	ByteOffset  int64       `json:"byte_offset"`
 	Fingerprint string      `json:"fingerprint"`
 	Generation  int64       `json:"generation"`
+}
+
+type ScreenTrackMediaSigningKey struct {
+	KeyID     string             `json:"key_id"`
+	AccountID pgtype.UUID        `json:"account_id"`
+	PublicKey []byte             `json:"public_key"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
 }
 
 type ScreenTrackMediaStoreIdentity struct {
@@ -124,6 +140,8 @@ type ScreenTrackMediaUpload struct {
 	RepairAttempts       int32              `json:"repair_attempts"`
 	RecoveryError        string             `json:"recovery_error"`
 	RecoveryFrom         string             `json:"recovery_from"`
+	Representation       string             `json:"representation"`
+	Verification         string             `json:"verification"`
 }
 
 type ScreenTrackMediaWorkerHeartbeat struct {
@@ -156,18 +174,20 @@ type ScreenTrackRateLimit struct {
 }
 
 type ScreenTrackRecording struct {
-	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
-	ID            pgtype.UUID        `json:"id"`
-	AccountID     pgtype.UUID        `json:"account_id"`
-	CaptureID     pgtype.UUID        `json:"capture_id"`
-	Mode          string             `json:"mode"`
-	Status        string             `json:"status"`
-	StartedAt     pgtype.Timestamptz `json:"started_at"`
-	ReservedUntil pgtype.Timestamptz `json:"reserved_until"`
-	MaxActiveMs   int64              `json:"max_active_ms"`
-	ActiveMs      pgtype.Int8        `json:"active_ms"`
-	ClosedAt      pgtype.Timestamptz `json:"closed_at"`
-	CloudPlayable bool               `json:"cloud_playable"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	ID              pgtype.UUID        `json:"id"`
+	AccountID       pgtype.UUID        `json:"account_id"`
+	CaptureID       pgtype.UUID        `json:"capture_id"`
+	Mode            string             `json:"mode"`
+	Status          string             `json:"status"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	ReservedUntil   pgtype.Timestamptz `json:"reserved_until"`
+	MaxActiveMs     int64              `json:"max_active_ms"`
+	ActiveMs        pgtype.Int8        `json:"active_ms"`
+	ClosedAt        pgtype.Timestamptz `json:"closed_at"`
+	CloudPlayable   bool               `json:"cloud_playable"`
+	MediaProtection string             `json:"media_protection"`
+	CloudAvailable  bool               `json:"cloud_available"`
 }
 
 type ScreenTrackRecordingLease struct {
@@ -191,6 +211,19 @@ type ScreenTrackSession struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
 	ElevatedUntil pgtype.Timestamptz `json:"elevated_until"`
+}
+
+type ScreenTrackSigningKeyChallenge struct {
+	ID          pgtype.UUID        `json:"id"`
+	AccountID   pgtype.UUID        `json:"account_id"`
+	RequestID   pgtype.UUID        `json:"request_id"`
+	SessionHash []byte             `json:"session_hash"`
+	KeyID       string             `json:"key_id"`
+	PublicKey   []byte             `json:"public_key"`
+	Nonce       []byte             `json:"nonce"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt  pgtype.Timestamptz `json:"consumed_at"`
 }
 
 type ScreenTrackWorkspace struct {
