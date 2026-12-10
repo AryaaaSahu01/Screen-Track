@@ -37,6 +37,7 @@ async (rootPage, options = {}) => {
     calls.push(record)
     const json = (body, status = 200, headers = {}) => route.fulfill({ status, json: body, headers })
     if (path === '/api/v1/auth/login') return route.fulfill({ contentType: 'text/html', body: '<h1>Controlled provider fixture</h1><p>Document-navigation fixture only; no provider redirect is proven here.</p>' })
+    if (path === '/api/v1/recordings/summary') return json({ visible_business_sessions: 0 })
     if (path === '/api/v1/me/signing-keys') return json({ items: [] })
     if (path === '/api/v1/me') return model.meStatus ? json(error(model.meStatus), model.meStatus) : model.account ? json({ ...users[model.account], elevated: model.elevated }) : json(error(401), 401)
     if (path === '/api/v1/auth/logout') { if (model.logoutStatus === 204) { model.account = null; return route.fulfill({ status: 204 }) } return json(error(model.logoutStatus), model.logoutStatus) }

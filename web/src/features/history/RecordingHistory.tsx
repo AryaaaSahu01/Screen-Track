@@ -25,11 +25,12 @@ export function RecordingHistory({accountId,workspace,route,navigation,onExpired
  const month=route.month??dayInZone(new Date().toISOString(),workspace.time_zone).slice(0,7),recent=route.view==='overview'&&!route.recording
  useEffect(()=>{void store.configure({accountId,workspace,month,date:route.date,recent})},[store,accountId,workspace,month,route.date,recent])
  useEffect(()=>()=>store.stop(),[store])
- useEffect(()=>{recorderService.closePlayback();return()=>recorderService.closePlayback()},[workspace.id,route.view,route.recording])
- const current=state.scope?.accountId===accountId&&state.scope.workspace.id===workspace.id&&state.scope.month===month&&state.scope.date===route.date&&state.scope.recent===recent
+ useEffect(()=>{recorderService.closePlayback();return()=>recorderService.closePlayback()},[accountId,workspace.id,workspace.role,route.view,route.recording,state.generation])
+ const current=state.scope?.accountId===accountId&&state.scope.workspace.id===workspace.id&&state.scope.workspace.role===workspace.role&&state.scope.month===month&&state.scope.date===route.date&&state.scope.recent===recent
  useEffect(()=>{if(route.recording&&current)void store.open(route.recording)},[store,route.recording,current,state.generation])
  const locals=device.accountId===accountId?device.records:[]
- const server=current?state.page.items:[]
+ useEffect(()=>{if(workspace.kind==='business'&&state.detail.status==='loading')recorderService.closePlayback()},[workspace.kind,state.detail.status])
+ const server=current?state.page.items.filter(r=>!route.recording||r.id!==route.recording):[]
  const detailServer=current&&state.detail.item?.id===route.recording?state.detail.item:null
  const rows=mergeRecordings(accountId,workspace,locals,detailServer?[...server,detailServer]:server)
  const filtered=visibleRecordings(rows,{month:recent?null:month,date:route.date,query:route.query,timeZone:workspace.time_zone})
@@ -48,7 +49,7 @@ export function RecordingHistory({accountId,workspace,route,navigation,onExpired
    {workspace.kind==='business'&&current&&state.detail.error&&<ErrorNotice error={state.detail.error} onRetry={()=>void store.open(route.recording!)} />}
    {row?<><h1 ref={detailHeading} tabIndex={-1}>{recordName(row,workspace.time_zone)}</h1><p className="muted">{workspace.name} · {modeName(row.mode)} · {duration(row.activeMs)} active · {workspace.time_zone}</p>
     {row.local&&<RecordingActions entry={row.local} onFresh={fresh} />}
-    {row.server&&current&&state.detail.status==='ready'&&(!state.detail.error)&&<ServerArtifacts key={accountId+':'+workspace.id+':'+row.id+':'+(row.local?.record.finals.fast?.state==='received')+':'+(row.local?.record.finals.screenshots?.state==='received')} row={row} workspace={workspace} accountId={accountId} onExpired={onExpired}/>}
+    {row.server&&current&&state.detail.status==='ready'&&(!state.detail.error)&&<ServerArtifacts key={accountId+':'+workspace.id+':'+workspace.role+':'+state.generation+':'+row.id+':'+(row.local?.record.finals.fast?.state==='received')+':'+(row.local?.record.finals.screenshots?.state==='received')} row={row} workspace={workspace} accountId={accountId} onExpired={onExpired}/>}
     {!row.local&&!row.server&&<p>This recording is unavailable.</p>}
     <Playback workspaceId={workspace.id} recordingId={row.id}/>
     <DeviceOptions/>
@@ -56,7 +57,7 @@ export function RecordingHistory({accountId,workspace,route,navigation,onExpired
   </section>:<div className="overview-grid"><div className="overview-primary">
    {children}
    <section className="history-section" aria-labelledby="history-heading"><div className="section-heading"><h2 id="history-heading">{recent?'Recent recordings':'Recording history'}</h2><div className="actions"><button type="button" className="text-button" onClick={()=>{void recorderService.reload();void store.refresh()}}>Refresh recordings</button>{recent&&<ViewLink route={{...route,view:'recordings',month,date:null,recording:null}} navigation={navigation}>View all</ViewLink>}</div></div>
-    <p className="small muted">{workspace.kind==='personal'?'Encrypted recordings saved in this profile for this workspace.':recent?'Recent server results and recordings in this profile. No lifetime total is available.':'Visible server records for the selected date or month, plus this profile’s matching local recordings.'}</p>
+    <p className="small muted">{workspace.kind==='personal'?'Encrypted recordings saved in this profile for this workspace.':recent?'Recent server results and recordings in this profile. Totals above are independent of these loaded rows.':'Visible server records for the selected date or month, plus this profile’s matching local recordings.'}</p>
     {!recent&&<div className="history-filters"><div className="field"><label htmlFor="recording-search">Search loaded recordings</label><input id="recording-search" name="recording-search" autoComplete="off" type="search" value={route.query} maxLength={200} placeholder="Date, mode or status" onChange={e=>navigation.navigate({...route,query:e.target.value},true)}/></div><p className="small muted">Search applies to loaded results only.{route.date?' Date: '+route.date: ' Month: '+month}</p></div>}
     {device.recordsStatus==='loading'&&<p role="status" className="small muted">Opening local recordings…</p>}
     {device.recordsStatus==='error'&&<p role="alert" className="field-error">Local recordings could not be read. Your encrypted files have not been deleted. Refresh to retry.</p>}

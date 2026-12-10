@@ -15,6 +15,7 @@ test('invalid scope/date/path is explicit and never treated as another workspace
 test('navigation observes Back/Forward, uses push versus replace, and tears down its listener',()=>{
  let url='http://local.test/',pop,removed=false;const writes=[]
  const store=new NavigationStore({href:()=>url,push:path=>{url=new URL(path,url).href;writes.push('push')},replace:path=>{url=new URL(path,url).href;writes.push('replace')},listen:callback=>{pop=callback;return()=>{removed=true}}})
+ store.start()
  let changes=0;const stop=store.subscribe(()=>changes++)
  store.navigate({...store.getSnapshot(),view:'recordings',workspace:id,month:'2024-02'});assert.equal(store.getSnapshot().workspace,id)
  store.navigate({...store.getSnapshot(),query:'x'},true);assert.deepEqual(writes,['push','replace'])

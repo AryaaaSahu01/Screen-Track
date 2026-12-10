@@ -21,6 +21,7 @@ const validCursor=(v:string)=>/^[A-Za-z0-9_-]{1,512}$/.test(v)
 function base(w:string,r?:string){if(!isUUID(w)||(r&&!isUUID(r)))throw new ApiError('invalid','Invalid recording link.');return '/api/v1/workspaces/'+w+'/recordings'+(r?'/'+r:'')}
 export function createRecordingApi(client=createApi()){
  return {
+ summary:async(signal?:AbortSignal):Promise<number>=>client.read('/api/v1/recordings/summary',v=>{const n=object(v).visible_business_sessions;if(!Number.isSafeInteger(n)||Number(n)<0)throw Error('Invalid recording summary');return Number(n)},signal),
  recordings:async(w:string,filter:RecordingFilter={},signal?:AbortSignal):Promise<RecordingPage>=>{
   const p=new URLSearchParams({limit:String(filter.limit??20)})
   if(filter.month&&filter.date)throw new ApiError('invalid','Use either date or month.')

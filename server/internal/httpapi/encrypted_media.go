@@ -60,8 +60,11 @@ func (s *Server) mediaEncryption(_ http.ResponseWriter, r *http.Request) (respon
 	if kind != "fast" && kind != "screenshots" {
 		return response{}, notFound()
 	}
+	if err := s.admitMediaRead(r); err != nil {
+		return response{}, err
+	}
 	var result any
-	err := s.mediaAuth(r, false, false, func(ctx context.Context, _ pgx.Tx, q *db.Queries, scope mediaScope) error {
+	err := s.mediaAuth(r, true, false, func(ctx context.Context, _ pgx.Tx, q *db.Queries, scope mediaScope) error {
 		u, err := q.ReadyMediaArtifact(ctx, db.ReadyMediaArtifactParams{WorkspaceID: scope.workspace.ID, RecordingID: scope.recording.ID, Artifact: kind})
 		if err != nil {
 			return err
@@ -77,7 +80,7 @@ func (s *Server) mediaEncryption(_ http.ResponseWriter, r *http.Request) (respon
 			return fail(503, "media_unavailable", "The encrypted descriptor is unavailable.")
 		}
 		result = map[string]any{"encryption": json.RawMessage(e.Descriptor), "public_key": encryptedmedia.JWK(e.PublicKey), "key_revoked_at": e.RevokedAt, "verification": u.Verification, "state": u.State}
-		return nil
+		return q.AppendReviewAuditEvent(ctx, db.AppendReviewAuditEventParams{WorkspaceID: scope.workspace.ID, Action: "media.descriptor_read_authorized", TargetID: u.ID, SubjectID: scope.recording.AccountID})
 	})
 	return jsonResponse(200, result), err
 }

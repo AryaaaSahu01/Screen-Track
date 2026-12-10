@@ -66,3 +66,5 @@ FROM screen_track.admin_workspace_usage(sqlc.arg(workspace_id)::uuid, sqlc.arg(f
 SELECT screen_track.recording_budget(sqlc.arg(workspace_id)::uuid, sqlc.arg(from_time)::timestamptz,
     sqlc.arg(to_time)::timestamptz, sqlc.arg(incoming_ms)::bigint, sqlc.arg(limit_ms)::bigint,
     sqlc.arg(limit_reservations)::bigint)::text AS budget;
+-- name: VisibleBusinessSessions :one
+SELECT screen_track.visible_business_sessions()::bigint AS visible_business_sessions;

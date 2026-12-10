@@ -14,6 +14,7 @@ async function runCase({mode,width,height,quality='standard',count,portrait=fals
  await context.route('**/*',r=>{
   const u=new URL(r.request().url());if(u.origin!==origin){result.external.push(u.origin);return r.abort()}
   if(!u.pathname.startsWith('/api/'))return r.continue()
+  if(u.pathname==='/api/v1/recordings/summary')return r.fulfill({json:{visible_business_sessions:0}})
   if(u.pathname==='/api/v1/me')return r.fulfill({json:user})
   if(u.pathname==='/api/v1/me/signing-keys')return r.fulfill({json:{items:[]}})
   return r.fulfill({json:u.pathname==='/api/v1/workspaces'?{items:[workspace]}:workspace})

@@ -10,7 +10,7 @@ const context=await ownBrowser(chromium.launchPersistentContext(profile,{executa
 const page=await context.newPage(),settings=await context.newPage(),result={controlledIdentity:true,actualBrowserZoom:true,measurements:[],errors:[],completed:false}
 const user={id:'11111111-1111-4111-8111-111111111111',email:'zoom@example.test',display_name:'Zoom fixture',elevated:false}
 const workspace={id:'22222222-2222-4222-8222-222222222222',name:'Personal workspace',kind:'personal',role:'owner',owner_id:user.id,time_zone:'UTC',created_at:new Date().toISOString()}
-await context.route('**/api/**',r=>r.fulfill({json:r.request().url().endsWith('/me')?user:r.request().url().includes('signing-keys')?{items:[]}:new URL(r.request().url()).pathname==='/api/v1/workspaces'?{items:[workspace]}:workspace}))
+await context.route('**/api/**',r=>r.fulfill({json:new URL(r.request().url()).pathname==='/api/v1/recordings/summary'?{visible_business_sessions:0}:r.request().url().endsWith('/me')?user:r.request().url().includes('signing-keys')?{items:[]}:new URL(r.request().url()).pathname==='/api/v1/workspaces'?{items:[workspace]}:workspace}))
 page.on('pageerror',e=>result.errors.push(e.message))
 const cdp=await context.newCDPSession(settings),appCdp=await context.newCDPSession(page)
 async function axClick(name){
@@ -45,7 +45,9 @@ try{
   if(view==='Overview'){await page.getByRole('button',{name:'Start recording',exact:true}).scrollIntoViewIfNeeded();assert.equal(await page.getByRole('button',{name:'Start recording',exact:true}).isEnabled(),true)}
   const controls=await page.locator('#workspace-select,#theme-select,button[type="submit"],.account-controls button').evaluateAll(elements=>elements.map(e=>{const r=e.getBoundingClientRect();return {label:e.getAttribute('id')??e.textContent,left:r.left,right:r.right,width:r.width}}))
   assert.ok(controls.every(r=>r.left>=-1&&r.right<=value.client+1),'Essential controls fit the actual zoomed CSS viewport')
-  result.measurements.push({view,...value,controls})
+  let totals
+  if(view==='Overview'){const section=page.getByLabel('Recording totals',{exact:true});await section.locator('strong').last().filter({hasText:/^0$/}).waitFor();await section.scrollIntoViewIfNeeded();totals=await section.locator('strong').evaluateAll(elements=>elements.map(e=>{const r=e.getBoundingClientRect();return {value:e.textContent,left:r.left,right:r.right}}));assert.equal(totals.length,2);assert.ok(totals.every(r=>r.left>=-1&&r.right<=value.client+1))}
+  result.measurements.push({view,...value,controls,totals})
   // CDP without a clip captures the actual visible surface; fullPage clipping can mis-scale at browser zoom.
   const shot=await appCdp.send('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})
   await writeFile(evidenceURL('browser-zoom200-'+theme+'-'+view.toLowerCase()+'.png'),Buffer.from(shot.data,'base64'))

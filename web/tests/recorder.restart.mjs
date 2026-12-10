@@ -12,7 +12,7 @@ const user={id:'11111111-1111-4111-8111-111111111111',email:'restart@example.tes
 const workspace={id:'22222222-2222-4222-8222-222222222222',owner_id:user.id,kind:'personal',name:'Persistent personal fixture',role:'owner',time_zone:'UTC',created_at:new Date().toISOString()}
 async function launch(){
  const context=await ownBrowser(chromium.launchPersistentContext(profile,{executablePath:browserExecutable,headless:true,viewport:null}))
- await context.route('**/api/v1/**',r=>{const path=new URL(r.request().url()).pathname;return r.fulfill({json:path==='/api/v1/me'?user:path==='/api/v1/me/signing-keys'?{items:[]}:path==='/api/v1/workspaces'?{items:[workspace]}:workspace})})
+ await context.route('**/api/v1/**',r=>{const path=new URL(r.request().url()).pathname;return r.fulfill({json:path==='/api/v1/recordings/summary'?{visible_business_sessions:0}:path==='/api/v1/me'?user:path==='/api/v1/me/signing-keys'?{items:[]}:path==='/api/v1/workspaces'?{items:[workspace]}:workspace})})
  await context.addInitScript(()=>{window.__screenGrants=0;Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{window.__screenGrants++;const c=document.createElement('canvas');c.width=640;c.height=360;c.getContext('2d').fillRect(0,0,640,360);return c.captureStream(5)}})})
  const page=await context.newPage();page.setDefaultTimeout(20000);page.on('pageerror',e=>result.errors.push(e.message));page.on('dialog',d=>d.accept())
  await page.goto(origin);await page.getByRole('heading',{name:'Start a session'}).waitFor()

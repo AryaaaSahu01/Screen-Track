@@ -4,7 +4,7 @@ import {ThemeStore} from '../src/app/theme.ts'
 test('light/dark/system selection respects live system changes and caches immutable snapshots',()=>{
  let listener;const media={matches:true,addEventListener:(name,fn)=>{listener=fn},removeEventListener:()=>{}}
  const values=new Map(),storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)}
- const theme=new ThemeStore(storage,media);assert.equal(theme.getSnapshot().resolved,'dark');assert.equal(theme.getSnapshot(),theme.getSnapshot())
+ const theme=new ThemeStore(storage,media);theme.start();assert.equal(theme.getSnapshot().resolved,'dark');assert.equal(theme.getSnapshot(),theme.getSnapshot())
  theme.set('light');assert.equal(theme.getSnapshot().resolved,'light');media.matches=false;listener();assert.equal(theme.getSnapshot().resolved,'light')
  theme.set('system');assert.equal(theme.getSnapshot().resolved,'light');media.matches=true;listener();assert.equal(theme.getSnapshot().resolved,'dark')
  assert.equal(values.get('screen-track.theme'),'system');theme.stop()

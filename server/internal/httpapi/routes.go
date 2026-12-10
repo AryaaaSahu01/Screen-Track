@@ -30,6 +30,7 @@ func (s *Server) routes() {
 	s.handle("POST /api/v1/me/signing-keys", s.authed(limit{"signing_enroll", 40, time.Hour}, s.enrollSigningKey))
 	s.handle("DELETE /api/v1/me/signing-keys/{key}", s.authed(limit{"signing_revoke", 40, time.Hour}, revokeSigningKey))
 
+	s.handle("GET /api/v1/recordings/summary", s.authed(read, recordingSummary))
 	s.handle("GET /api/v1/workspaces", s.authed(read, listWorkspaces))
 	s.handle("POST /api/v1/workspaces", s.authed(workspaceCreate, s.createWorkspace))
 	const workspace = "/api/v1/workspaces/{workspace}"

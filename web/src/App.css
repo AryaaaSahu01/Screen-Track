@@ -215,3 +215,7 @@ h3 { font-size:1rem; font-weight:600; margin:0; line-height:1.4; }
 
 .management-view .member-role { white-space:nowrap; overflow-wrap:normal; }
 .confirmation-dialog { overscroll-behavior:contain; }
+
+.recording-totals { padding:0 0 20px; border-bottom:1px solid var(--separator); margin-bottom:24px; }
+.recording-totals p { margin-top:8px; font-size:.875rem; }
+.recording-totals strong { font-weight:600; font-variant-numeric:tabular-nums; }

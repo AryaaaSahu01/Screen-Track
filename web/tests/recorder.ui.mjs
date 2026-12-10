@@ -29,6 +29,7 @@ await context.route('**/*',async route=>{
  if(u.origin!==origin){result.external.push(u.origin);return route.abort()}
  if(!u.pathname.startsWith('/api/'))return route.continue()
  const path=u.pathname
+ if(path==='/api/v1/recordings/summary')return route.fulfill({json:{visible_business_sessions:account===A?3:0}})
  if(path==='/api/v1/me')return route.fulfill({status:signed?200:401,json:signed?user():{code:'unauthenticated',message:'Controlled expired session'}})
  if(path==='/api/v1/me/signing-keys')return route.fulfill({json:{items:[]}})
  if(path==='/api/v1/auth/logout'){signed=false;return route.fulfill({status:204})}
@@ -91,7 +92,7 @@ try{
  result.groups.push('legacy plaintext HEAD/GET and decoded playback use the existing committed media fixture, separately from encrypted availability')
  await overview(page);await chooseWorkspace(page,personal.name)
  await page.getByLabel('Workspace',{exact:true}).selectOption('join');await page.getByRole('heading',{name:'Join workspace',exact:true}).waitFor()
- await page.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(await page.locator(':focus').getAttribute('id'),'workspace-select')
+ await page.getByRole('button',{name:'Cancel',exact:true}).click();await page.waitForFunction(()=>document.activeElement?.id==='workspace-select',{},{timeout:1500});assert.equal(await page.locator(':focus').getAttribute('id'),'workspace-select')
  await page.getByLabel('Workspace',{exact:true}).selectOption('create')
  await page.getByLabel('Workspace name',{exact:true}).fill('Controlled created workspace')
  await page.getByLabel('Time zone',{exact:true}).fill('UTC');await page.getByRole('button',{name:'Create workspace',exact:true}).click()
@@ -129,6 +130,9 @@ try{
  await overview(page)
  await page.getByRole('button',{name:/· 1 recordings$/}).waitFor()
  result.personalCompletedCount=await page.getByRole('button',{name:/· 1 recordings$/}).count();assert.equal(result.personalCompletedCount,1)
+ await page.getByLabel('Recording totals',{exact:true}).getByText('Personal recordings in this profile:',{exact:false}).filter({hasText:'1'}).waitFor()
+ await page.getByLabel('Recording totals',{exact:true}).getByText('Business recordings visible to you:',{exact:false}).filter({hasText:'3'}).waitFor()
+ result.profileSummary={personal:1,business:3}
  hold=true;await page.getByLabel('Workspace',{exact:true}).selectOption(W);await page.waitForTimeout(250)
  await chooseWorkspace(page,personal.name);hold=false;release?.();await page.waitForTimeout(300)
  assert.equal(await page.locator('.recordings-table tbody tr').count(),1)

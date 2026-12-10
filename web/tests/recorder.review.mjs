@@ -16,7 +16,7 @@ async function fixture({slow=false,folder=false}={}){
   const u=new URL(route.request().url())
   if(u.origin!==origin){result.errors.push('External asset request');return route.abort()}
   if(!u.pathname.startsWith('/api/'))return route.continue()
-  return route.fulfill({json:u.pathname==='/api/v1/me'?user:u.pathname==='/api/v1/me/signing-keys'?{items:[]}:u.pathname==='/api/v1/workspaces'?{items:[workspace]}:workspace})
+  return route.fulfill({json:u.pathname==='/api/v1/recordings/summary'?{visible_business_sessions:0}:u.pathname==='/api/v1/me'?user:u.pathname==='/api/v1/me/signing-keys'?{items:[]}:u.pathname==='/api/v1/workspaces'?{items:[workspace]}:workspace})
  })
  await context.addInitScript(({slow})=>{
   window.__permission='granted';window.__permissionWaiters=[];window.__journalFail=false;window.__permissionRequests=0

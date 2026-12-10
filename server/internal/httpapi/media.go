@@ -684,9 +684,12 @@ func (s *Server) deliverMedia(w http.ResponseWriter, r *http.Request) (response,
 	if kind != "fast" && kind != "screenshots" {
 		return response{}, notFound()
 	}
+	if err := s.admitMediaRead(r); err != nil {
+		return response{}, err
+	}
 	var u db.ScreenTrackMediaUpload
-	load := func(expected bool) error {
-		return s.mediaAuth(r, false, false, func(ctx context.Context, _ pgx.Tx, q *db.Queries, scope mediaScope) error {
+	load := func(expected, audit bool) error {
+		return s.mediaAuth(r, expected, false, func(ctx context.Context, _ pgx.Tx, q *db.Queries, scope mediaScope) error {
 			current, err := q.ReadyMediaArtifact(ctx, db.ReadyMediaArtifactParams{WorkspaceID: scope.workspace.ID, RecordingID: scope.recording.ID, Artifact: kind})
 			if err != nil {
 				return err
@@ -707,15 +710,18 @@ func (s *Server) deliverMedia(w http.ResponseWriter, r *http.Request) (response,
 				return notFound()
 			}
 			u = current
+			if audit {
+				return q.AppendReviewAuditEvent(ctx, db.AppendReviewAuditEventParams{WorkspaceID: scope.workspace.ID, Action: "media.read_authorized", TargetID: current.ID, SubjectID: scope.recording.AccountID})
+			}
 			return nil
 		})
 	}
-	if err := load(false); err != nil {
+	if err := load(false, false); err != nil {
 		return response{}, err
 	}
 	file, err := s.media.Storage.Open(media.ObjectFor(u))
 	if err != nil {
-		if stateErr := load(true); stateErr != nil {
+		if stateErr := load(true, false); stateErr != nil {
 			return response{}, stateErr
 		}
 		return response{}, fail(503, "media_unavailable", "Validated media is temporarily unavailable.")
@@ -723,7 +729,7 @@ func (s *Server) deliverMedia(w http.ResponseWriter, r *http.Request) (response,
 	defer file.Close()
 	// Linearize authorization after opening: deletion before this check returns404;
 	// deletion afterward may unlink the name but this immutable descriptor finishes.
-	if err := load(true); err != nil {
+	if err := load(true, true); err != nil {
 		return response{}, err
 	}
 	if strings.Contains(r.Header.Get("Range"), ",") {

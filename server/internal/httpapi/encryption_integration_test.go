@@ -262,7 +262,30 @@ func uploadEncryptedBytes(t *testing.T, a signedIn, path string, data []byte) {
 	t.Helper()
 	for off := 0; off < len(data); off += 1024 {
 		part := data[off:min(off+1024, len(data))]
-		mediaBinary(t, a.testBrowser, "PUT", path+"/chunks/"+strconv.Itoa(off), part, mediaChunkHeaders(testUUID(), part)).expect(t, 204)
+		// Background validation/reconciliation can briefly hold the upload lock.
+		// Retry only its documented transient code using the SAME chunk identity.
+		headers := mediaChunkHeaders(testUUID(), part)
+		for attempt := 0; ; attempt++ {
+			reply := mediaBinary(t, a.testBrowser, "PUT", path+"/chunks/"+strconv.Itoa(off), part, headers)
+			if reply.status == 204 {
+				break
+			}
+			if reply.status != 409 || reply.object(t)["code"] != "upload_busy" || attempt == 4 {
+				reply.expect(t, 204)
+				break
+			}
+			seconds, err := strconv.Atoi(reply.header.Get("Retry-After"))
+			if err != nil || seconds < 1 || seconds > 5 {
+				t.Fatal("invalid busy retry bound")
+			}
+			timer := time.NewTimer(time.Duration(seconds) * time.Second)
+			select {
+			case <-timer.C:
+			case <-t.Context().Done():
+				timer.Stop()
+				t.Fatal("chunk retry cancelled")
+			}
+		}
 	}
 }
 

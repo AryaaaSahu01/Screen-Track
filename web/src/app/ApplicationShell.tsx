@@ -5,6 +5,7 @@ import { ShellController } from './controller'
 import { NavigationStore } from './navigation'
 import { ThemeStore } from './theme'
 import { availableStorage } from '../lib/storage'
+import { RecordingTotals } from '../features/history/RecordingTotals'
 import { RecordingHistory } from '../features/history/RecordingHistory'
 
 import { ErrorNotice, LoadingFeedback } from '../components/Feedback'
@@ -30,7 +31,7 @@ export function ApplicationShell() {
   const previousAccount = useRef<string|null>(null),createdHandled=useRef(false),requestedWorkspace=useRef('')
   const expire=useCallback(()=>controller.session.expire(),[controller])
   useEffect(()=>{document.documentElement.dataset.theme=themeState.resolved},[themeState.resolved])
-  useEffect(()=>{const changed=()=>setOnline(navigator.onLine);window.addEventListener('online',changed);window.addEventListener('offline',changed);return()=>{window.removeEventListener('online',changed);window.removeEventListener('offline',changed);navigation.stop();theme.stop()}},[navigation,theme])
+  useEffect(()=>{navigation.start();theme.start();const changed=()=>setOnline(navigator.onLine);window.addEventListener('online',changed);window.addEventListener('offline',changed);return()=>{window.removeEventListener('online',changed);window.removeEventListener('offline',changed);navigation.stop();theme.stop()}},[navigation,theme])
   const session = useSyncExternalStore(controller.session.subscribe, controller.session.getSnapshot)
   const workspaces = useSyncExternalStore(controller.workspaces.subscribe, controller.workspaces.getSnapshot)
   useEffect(()=>{
@@ -177,7 +178,7 @@ export function ApplicationShell() {
                 {!route.recording&&<div className="content-heading workspace-heading"><div><h1 ref={heading} tabIndex={-1}>{route.view.charAt(0).toUpperCase()+route.view.slice(1)}</h1><p className="muted">{selection.workspace.name} · {selection.workspace.kind==='personal'?'Personal workspace':'Business workspace'} · {selection.workspace.time_zone}</p></div><span className="role-badge">{selection.workspace.role}</span></div>}
                 {(route.view!=='overview'||route.recording)&&recording.error&&<p className="field-error" role="alert">{recording.error}</p>}
                 {route.view==='people'||route.view==='settings'?<ManagementView key={session.user.id+':'+selection.workspace.id+':'+selection.workspace.role+':'+route.view} user={session.user} workspace={selection.workspace} view={route.view} onExpired={expire} onStepUp={stepUp} onChanged={refreshManagement} onGone={leaveManagement} theme={theme} preference={themeState.preference}/>:<RecordingHistory key={session.user.id+':'+selection.workspace.id} accountId={session.user.id} workspace={selection.workspace} route={route} navigation={navigation} onExpired={expire}>
-                  {route.view==='overview'&&<RecorderPanel workspace={selection.workspace} onStepUp={stepUp} elevated={session.user.elevated}><CapturePreview key={session.user.id+':'+selection.workspace.id} onPhaseChange={onPreviewPhase} recordingStream={recording.stream}/></RecorderPanel>}
+                  {route.view==='overview'&&<><RecordingTotals accountId={session.user.id} authority={selection.workspace.role} onExpired={expire}/><RecorderPanel workspace={selection.workspace} onStepUp={stepUp} elevated={session.user.elevated}><CapturePreview key={session.user.id+':'+selection.workspace.id} onPhaseChange={onPreviewPhase} recordingStream={recording.stream}/></RecorderPanel></>}
                 </RecordingHistory>}
               </> : selection.status === 'ready'||selection.status === 'loading' ? <LoadingFeedback>Opening workspace…</LoadingFeedback>
                 : selection.status === 'error' ? <section className="content-state"><h1 ref={heading} tabIndex={-1}>{selection.error.status === 403 ? 'Workspace access denied' : selection.error.status === 404 ? 'Workspace unavailable' : 'Couldn’t open workspace'}</h1><ErrorNotice error={selection.error} onRetry={() => void controller.workspaces.select(selection.id)} onStepUp={stepUp} pending={stepUpPending} /><p className="muted">Choose another workspace or refresh your workspace list.</p></section>

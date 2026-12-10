@@ -94,6 +94,9 @@ func TestRecorderBrowserBridge(t *testing.T) {
 	}
 	done := make(chan struct{}, 1)
 	mux := http.NewServeMux()
+	if os.Getenv("RECORDER_BROWSER_PREVIEW") == "1" {
+		registerRecorderPreview(t, mux, f, &mutex)
+	}
 	mux.HandleFunc("GET /__fixture/ready", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 	mux.HandleFunc("GET /__fixture/session", func(w http.ResponseWriter, r *http.Request) {
 		mutex.Lock()

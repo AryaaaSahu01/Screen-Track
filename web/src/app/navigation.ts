@@ -14,13 +14,15 @@ export function routeURL(route:Omit<Route,'invalid'>):string {
 }
 type HistoryPort={href:()=>string;push:(path:string)=>void;replace:(path:string)=>void;listen:(callback:()=>void)=>()=>void}
 export class NavigationStore {
- private state:Route;private listeners=new Set<()=>void>();private remove:()=>void;private port:HistoryPort
+ private state:Route;private listeners=new Set<()=>void>();private remove:(()=>void)|null=null;private port:HistoryPort
  constructor(port:HistoryPort={href:()=>window.location.href,push:p=>window.history.pushState(null,'',p),replace:p=>window.history.replaceState(null,'',p),listen:fn=>{window.addEventListener('popstate',fn);return()=>window.removeEventListener('popstate',fn)}}){
- this.port=port;this.state=parseRoute(new URL(port.href()));this.remove=port.listen(()=>{this.state=parseRoute(new URL(this.port.href()));this.emit()})}
+ this.port=port;this.state=parseRoute(new URL(port.href()))}
+ start(){if(this.remove)return;this.remove=this.port.listen(this.changed);this.changed()}
+ private changed=()=>{this.state=parseRoute(new URL(this.port.href()));this.emit()}
  getSnapshot=()=>this.state
  subscribe=(fn:()=>void)=>{this.listeners.add(fn);return()=>{this.listeners.delete(fn)}}
  private emit(){for(const fn of this.listeners)fn()}
  navigate(route:Route,replace=false){const path=routeURL(route);if(path===new URL(this.port.href()).pathname+new URL(this.port.href()).search)return
  this.port[replace?'replace':'push'](path);this.state=parseRoute(new URL(this.port.href()));this.emit()}
- stop(){this.remove();this.listeners.clear()}
+ stop(){this.remove?.();this.remove=null}
 }

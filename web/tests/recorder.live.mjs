@@ -72,6 +72,24 @@ try{
  assert.ok(result.network.some(r=>r.path.endsWith('/encrypted-uploads')&&r.status===201))
  assert.ok(result.network.some(r=>r.path.endsWith('/complete')&&r.status===202))
  assert.ok(result.network.some(r=>r.path.endsWith('/media/fast')&&r.status===200))
+ // The real owner-only audit API proves server-side authorization persistence;
+ // a decoded browser video alone cannot prove this boundary.
+ const audit=await page.evaluate(async path=>{
+  const me=await(await fetch('/api/v1/me')).json()
+  const response=await fetch(path.split('/recordings/')[0]+'/audit?limit=100')
+  const data=await response.json()
+  return {status:response.status,actor:me.id,events:data.items}
+ },recordingPath)
+ assert.equal(audit.status,200)
+ const fastID=progressPath.split('/').at(-1)
+ const reads=audit.events.filter(e=>e.action==='media.read_authorized'&&e.target_id===fastID)
+ const descriptors=audit.events.filter(e=>e.action==='media.descriptor_read_authorized'&&e.target_id===fastID)
+ assert.ok(reads.length>=1&&descriptors.length>=1)
+ assert.ok([...reads,...descriptors].every(e=>e.actor_id===audit.actor&&e.subject_id===audit.actor))
+ const acceptedReads=result.network.filter(r=>['GET','HEAD'].includes(r.method)&&r.path===recordingPath+'/media/fast'&&[200,206,304,412,416].includes(r.status))
+ assert.equal(reads.length,acceptedReads.length,'one authorization event per actual external byte request')
+ result.audit={byteAuthorizations:reads.length,descriptorAuthorizations:descriptors.length,actorAndSubjectBound:true,uploadTargetBound:true}
+ result.groups.push('real private ciphertext playback and receipt have durable actor/workspace/upload/subject authorization audits, not watched/export receipts')
  assert.deepEqual(result.errors,[])
  await page.screenshot({path:fileURLToPath(new URL('real-api-playback.png',out)),fullPage:true})
  await page.getByRole('button',{name:'Close playback',exact:true}).click();await page.reload()

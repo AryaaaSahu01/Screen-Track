@@ -1,6 +1,19 @@
 -- name: LockMediaBudget :exec
 SELECT id FROM screen_track.media_budget WHERE id=true FOR UPDATE;
 
+-- name: ConsumeMediaReadLimit :one
+INSERT INTO screen_track.rate_limits (bucket,hits,expires_at)
+VALUES (sqlc.arg(bucket)::bytea,1,statement_timestamp()+sqlc.arg(window_seconds)::integer*interval '1 second')
+ON CONFLICT(bucket) DO UPDATE
+SET hits=CASE WHEN rate_limits.expires_at<=statement_timestamp() THEN 1 ELSE rate_limits.hits+1 END,
+    expires_at=CASE WHEN rate_limits.expires_at<=statement_timestamp() THEN EXCLUDED.expires_at ELSE rate_limits.expires_at END
+WHERE rate_limits.expires_at<=statement_timestamp() OR rate_limits.hits<sqlc.arg(max_hits)::integer
+RETURNING hits,expires_at;
+
+-- name: MediaReadLimitState :one
+SELECT expires_at,(hits>=sqlc.arg(max_hits)::integer AND expires_at>statement_timestamp())::boolean AS exhausted
+FROM screen_track.rate_limits WHERE bucket=sqlc.arg(bucket)::bytea;
+
 -- name: MediaReservations :one
 SELECT staging_bytes::bigint,storage_bytes::bigint,global_open::bigint,account_open::bigint FROM screen_track.media_reservations();
 

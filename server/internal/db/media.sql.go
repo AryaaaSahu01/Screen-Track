@@ -117,6 +117,34 @@ func (q *Queries) CommitMediaChunk(ctx context.Context, arg CommitMediaChunkPara
 	return err
 }
 
+const consumeMediaReadLimit = `-- name: ConsumeMediaReadLimit :one
+INSERT INTO screen_track.rate_limits (bucket,hits,expires_at)
+VALUES ($1::bytea,1,statement_timestamp()+$2::integer*interval '1 second')
+ON CONFLICT(bucket) DO UPDATE
+SET hits=CASE WHEN rate_limits.expires_at<=statement_timestamp() THEN 1 ELSE rate_limits.hits+1 END,
+    expires_at=CASE WHEN rate_limits.expires_at<=statement_timestamp() THEN EXCLUDED.expires_at ELSE rate_limits.expires_at END
+WHERE rate_limits.expires_at<=statement_timestamp() OR rate_limits.hits<$3::integer
+RETURNING hits,expires_at
+`
+
+type ConsumeMediaReadLimitParams struct {
+	Bucket        []byte `json:"bucket"`
+	WindowSeconds int32  `json:"window_seconds"`
+	MaxHits       int32  `json:"max_hits"`
+}
+
+type ConsumeMediaReadLimitRow struct {
+	Hits      int32              `json:"hits"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
+func (q *Queries) ConsumeMediaReadLimit(ctx context.Context, arg ConsumeMediaReadLimitParams) (ConsumeMediaReadLimitRow, error) {
+	row := q.db.QueryRow(ctx, consumeMediaReadLimit, arg.Bucket, arg.WindowSeconds, arg.MaxHits)
+	var i ConsumeMediaReadLimitRow
+	err := row.Scan(&i.Hits, &i.ExpiresAt)
+	return i, err
+}
+
 const createMediaUpload = `-- name: CreateMediaUpload :one
 INSERT INTO screen_track.media_uploads(id,workspace_id,recording_id,account_id,request_id,artifact,content_type,representation,total_bytes,sha256,manifest_width,manifest_height,manifest_duration_ms,chunk_bytes,staging_reserved_bytes,storage_reserved_bytes,expires_at)
 VALUES($1,$2,$3,screen_track.actor_id(),$4,$5,$6,$16::text,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id, workspace_id, recording_id, account_id, request_id, artifact, content_type, total_bytes, sha256, manifest_width, manifest_height, manifest_duration_ms, chunk_bytes, received_bytes, state, generation, staging_reserved_bytes, storage_reserved_bytes, rejection_code, created_at, expires_at, state_changed_at, validated_once, cleanup_attempts, cleanup_blocked, repair_attempts, recovery_error, recovery_from, representation, verification
@@ -458,6 +486,28 @@ func (q *Queries) MediaEligibility(ctx context.Context, arg MediaEligibilityPara
 	var eligible bool
 	err := row.Scan(&eligible)
 	return eligible, err
+}
+
+const mediaReadLimitState = `-- name: MediaReadLimitState :one
+SELECT expires_at,(hits>=$1::integer AND expires_at>statement_timestamp())::boolean AS exhausted
+FROM screen_track.rate_limits WHERE bucket=$2::bytea
+`
+
+type MediaReadLimitStateParams struct {
+	MaxHits int32  `json:"max_hits"`
+	Bucket  []byte `json:"bucket"`
+}
+
+type MediaReadLimitStateRow struct {
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	Exhausted bool               `json:"exhausted"`
+}
+
+func (q *Queries) MediaReadLimitState(ctx context.Context, arg MediaReadLimitStateParams) (MediaReadLimitStateRow, error) {
+	row := q.db.QueryRow(ctx, mediaReadLimitState, arg.MaxHits, arg.Bucket)
+	var i MediaReadLimitStateRow
+	err := row.Scan(&i.ExpiresAt, &i.Exhausted)
+	return i, err
 }
 
 const mediaReservations = `-- name: MediaReservations :one

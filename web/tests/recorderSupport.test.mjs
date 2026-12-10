@@ -61,3 +61,10 @@ test('maintained static server serves actual built types, HEAD and bounded proxy
  }finally{await app?.close();await removeFixtureDirectory(dir)}
  await assert.rejects(fetch(app.origin))
 })
+
+test('borrowed Vite URL is loopback-only and restricted to lifecycle verification',()=>{
+ const base=['--suites','lifecycle','--app-url','http://127.0.0.1:5173']
+ assert.equal(parseConfiguration(base).suites[0],'lifecycle')
+ assert.throws(()=>parseConfiguration(['--suites','lifecycle','--app-url','https://example.com']))
+ assert.throws(()=>parseConfiguration(['--suites','live','--app-url','http://127.0.0.1:5173']))
+})

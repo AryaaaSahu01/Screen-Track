@@ -15,7 +15,7 @@ export class HistoryStore {
  private failure(error:unknown,epoch:number):ApiError|null {if(epoch!==this.epoch||isCancelled(error))return null;const e=asApiError(error);if(e.status===401){this.reset();this.onExpired();return null}return e}
  private reset(){this.epoch++;this.controller.abort();this.detailController.abort();this.cursors.clear();this.publish(empty(this.epoch))}
  async configure(scope:HistoryScope|null,force=false):Promise<void>{
-  const key=(s:HistoryScope|null)=>s?JSON.stringify([s.accountId,s.workspace.id,s.workspace.kind,s.workspace.time_zone,s.month,s.date,s.recent]):''
+  const key=(s:HistoryScope|null)=>s?JSON.stringify([s.accountId,s.workspace.id,s.workspace.kind,s.workspace.role,s.workspace.time_zone,s.month,s.date,s.recent]):''
   if(!force&&key(scope)===key(this.state.scope))return
   this.reset();if(!scope)return
   this.controller=new AbortController();this.publish(empty(this.epoch,scope));const epoch=this.epoch
@@ -39,7 +39,7 @@ export class HistoryStore {
  async open(id:string){this.detailController.abort();this.detailController=new AbortController();const s=this.state.scope,epoch=this.epoch,controller=this.detailController
  this.publish({...this.state,detail:{status:'loading',item:null,error:null}});if(!s||s.workspace.kind!=='business'){this.publish({...this.state,detail:{status:'ready',item:null,error:null}});return}
  try{const item=await this.api.recording(s.workspace.id,id,controller.signal);if(epoch===this.epoch&&!controller.signal.aborted)this.publish({...this.state,detail:{status:'ready',item,error:null}})}
- catch(error){if(controller.signal.aborted)return;const e=this.failure(error,epoch);if(e)this.publish({...this.state,detail:{status:'error',item:null,error:e}})}}
+ catch(error){if(controller.signal.aborted)return;const e=this.failure(error,epoch);if(e)this.publish({...this.state,page:{...this.state.page,items:e.status===403||e.status===404?this.state.page.items.filter(r=>r.id!==id):this.state.page.items},detail:{status:'error',item:null,error:e}})}}
  async refresh(){await this.configure(this.state.scope,true)}
- stop(){this.reset();this.listeners.clear()}
+ stop(){this.reset()}
 }

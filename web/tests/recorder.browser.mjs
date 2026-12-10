@@ -18,6 +18,7 @@ await context.route('**/*',route=>{
  const url=new URL(route.request().url())
  if(url.origin!==origin){result.blockedExternal.push(url.origin);return route.abort()}
  if(!url.pathname.startsWith('/api/'))return route.continue()
+ if(url.pathname==='/api/v1/recordings/summary')return route.fulfill({json:{visible_business_sessions:0}})
  if(url.pathname==='/api/v1/me/signing-keys')return route.fulfill({json:{items:[]}})
  if(url.pathname==='/api/v1/me')return route.fulfill({json:user})
  if(url.pathname==='/api/v1/workspaces')return route.fulfill({json:{items:[personal,other]}})

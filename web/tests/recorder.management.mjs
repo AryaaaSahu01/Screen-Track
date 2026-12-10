@@ -26,6 +26,7 @@ async function fixture(role,{blockedStorage=false}={}){
  await context.route('**/api/**',async route=>{
   const q=route.request(),url=new URL(q.url()),path=url.pathname,method=q.method(),data=q.postDataJSON()
   const send=(value,status=200)=>route.fulfill({status,json:value}),none=()=>route.fulfill({status:204}),failure=(status,code='controlled_error')=>send({code,message:status===403&&code==='step_up_required'?'Confirm identity to continue.':'Controlled '+status+' operation rejection.'},status)
+  if(path==='/api/v1/recordings/summary')return send({visible_business_sessions:0})
   if(path==='/api/v1/me')return send({id:s.account,email:s.members.find(m=>m.account_id===s.account)?.email??'fixture@example.test',display_name:'Management '+s.role,elevated:s.elevated})
   if(path==='/api/v1/me/signing-keys')return send({items:[]})
   if(path==='/api/v1/auth/step-up')return send({authorization_url:origin+'/controlled-provider'})

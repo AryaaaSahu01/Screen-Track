@@ -18,6 +18,7 @@ async function fixture({folder=false,badWasm=0,encoderFailures=0,holdCore=false,
   if(url.pathname.endsWith('.wasm')&&wasm++<badWasm)return r.fulfill({contentType:'application/wasm',body:Buffer.from([1,2,3,4])})
   if(!url.pathname.startsWith('/api/'))return r.continue()
   const workspace={id:'22222222-2222-4222-8222-222222222222',name:'Fault fixture personal',owner_id:user.id,kind:'personal',time_zone:'UTC',role:'owner',created_at:new Date().toISOString()}
+  if(url.pathname==='/api/v1/recordings/summary')return r.fulfill({json:{visible_business_sessions:0}})
   if(url.pathname==='/api/v1/me/signing-keys')return r.fulfill({json:{items:[]}})
   if(url.pathname==='/api/v1/me')return r.fulfill({status:failure?503:200,json:failure?{code:'unavailable',message:'Controlled service failure'}:user})
   return r.fulfill({json:url.pathname==='/api/v1/workspaces'?{items:[workspace]}:workspace})

@@ -406,6 +406,17 @@ func (q *Queries) StartRecording(ctx context.Context, arg StartRecordingParams) 
 	return i, err
 }
 
+const visibleBusinessSessions = `-- name: VisibleBusinessSessions :one
+SELECT screen_track.visible_business_sessions()::bigint AS visible_business_sessions
+`
+
+func (q *Queries) VisibleBusinessSessions(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, visibleBusinessSessions)
+	var visible_business_sessions int64
+	err := row.Scan(&visible_business_sessions)
+	return visible_business_sessions, err
+}
+
 const workspaceUsage = `-- name: WorkspaceUsage :one
 SELECT used_ms::bigint, reserved_ms::bigint, open_reservations::bigint
 FROM screen_track.admin_workspace_usage($1::uuid, $2::timestamptz, $3::timestamptz)
