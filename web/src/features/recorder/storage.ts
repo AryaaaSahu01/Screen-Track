@@ -41,6 +41,9 @@ export class LocalRepository{
   }
   return pending
  }
+ async deviceInfo(account:string):Promise<{publicKey:JsonWebKey;wrappingId:string}|null>{
+  const keys=await get<Identity>('keys',safeId(account));return keys?{publicKey:keys.publicKey,wrappingId:keys.id}:null
+ }
  async enrollmentRequest(account:string,id:string,renew=false):Promise<string>{
   const key='enrollment:'+account+':'+id,old=await get<string>('settings',key);if(old&&!renew)return old
   const request=crypto.randomUUID();await put('settings',key,request);return request
@@ -76,7 +79,7 @@ export class LocalRepository{
   else await put('files',this.key(r,id),blob)
   return {id,artifact,bytes:blob.size,purpose}
  }
- async sealed(r:LocalRecording,destination:Destination,ref:ObjectRef):Promise<Sealed>{
+ async sealed(r:Pick<LocalRecording,'accountId'|'workspaceId'|'id'>,destination:Destination,ref:ObjectRef):Promise<Sealed>{
   let blob:Blob|undefined
   if(destination.directory)blob=await (await (await this.directory(r,destination)).objects.getFileHandle(safeId(ref.id)+'.ste')).getFile()
   else blob=await get<Blob>('files',this.key(r,ref.id))
@@ -84,7 +87,7 @@ export class LocalRepository{
   if(ref.purpose==='sample'&&blob.size>LIMITS.sampleBytes+40000)throw Error('A saved sample exceeds its encrypted size limit.')
   return unpack(blob)
  }
- async read(r:LocalRecording,destination:Destination,ref:ObjectRef):Promise<Bytes>{
+ async read(r:Pick<LocalRecording,'accountId'|'workspaceId'|'id'>,destination:Destination,ref:ObjectRef):Promise<Bytes>{
   const file=await this.sealed(r,destination,ref),result=await openArtifact(file.descriptor,file.bytes,await this.identity(r.accountId),{account_id:r.accountId,workspace_id:r.workspaceId,recording_id:r.id,artifact:ref.artifact,artifact_id:ref.id})
   const meta=JSON.parse(new TextDecoder().decode(result.metadata));result.metadata.fill(0)
   if(meta.purpose!==ref.purpose){result.bytes.fill(0);throw Error('Encrypted object purpose does not match its recording.')}

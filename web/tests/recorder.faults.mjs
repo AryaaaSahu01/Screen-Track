@@ -1,3 +1,4 @@
+import {openLatest,overview,deviceOptions} from './support/ui-navigation.mjs'
 import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
@@ -49,20 +50,20 @@ async function fixture({folder=false,badWasm=0,encoderFailures=0,holdCore=false,
  const page=await context.newPage();page.setDefaultTimeout(20000);page.on('dialog',d=>d.accept())
  page.on('pageerror',e=>result.pageErrors.push(e.message))
  page.on('console',m=>{if(m.type()==='error'){if(/503|WebAssembly|wasm|CompileError|Aborted/.test(m.text()))result.expectedHTTP.push(m.text().slice(0,250));else result.unexpectedConsole.push(m.text())}})
- await page.goto(origin);await page.getByRole('heading',{name:'Record a timelapse'}).waitFor()
- if(folder)await page.getByRole('button',{name:'Choose folder',exact:true}).click()
+ await page.goto(origin);await page.getByRole('heading',{name:'Start a session'}).waitFor()
+ if(folder){await deviceOptions(page);await page.getByRole('button',{name:'Choose folder',exact:true}).click()}
  return {context,page,releaseCore,coreSeen,account:(id)=>{user={...user,id,display_name:id===baseUser.id?'Fault fixture':'Changed account fixture'}},failure:(value)=>{failure=value}}
 }
 async function start(page){await page.getByRole('button',{name:'Start recording',exact:true}).click();await page.getByRole('button',{name:'Pause',exact:true}).waitFor();await page.waitForTimeout(1200)}
 try{
  let f=await fixture({holdFolder:true})
  try{
-  await f.page.getByRole('button',{name:'Choose folder',exact:true}).click()
+  await deviceOptions(f.page);await f.page.getByRole('button',{name:'Choose folder',exact:true}).click()
   f.account('44444444-4444-4444-8444-444444444444')
   await f.page.evaluate(()=>{const c=new BroadcastChannel('screen-track.session');c.postMessage('session-changed');c.close()})
   await f.page.getByText('Changed account fixture',{exact:true}).waitFor()
   await f.page.evaluate(()=>window.__releaseFolder());await f.page.waitForTimeout(250)
-  assert.equal(await f.page.getByText('Browser-private storage (this profile)',{exact:true}).count(),1,'a pending folder selection must not become another account destination')
+  assert.equal(await f.page.locator('.destination-row').getByText('Browser-private storage (this profile)',{exact:true}).count(),1,'a pending folder selection must not become another account destination')
   result.groups.push('pending folder selection cannot be reassigned to another account')
  }finally{await f.context.close()}
  f=await fixture({holdCore:true})
@@ -87,6 +88,7 @@ try{
   await f.page.evaluate(()=>window.__deny=false)
   await f.page.getByRole('button',{name:'Resume',exact:true}).click()
   await f.page.getByRole('button',{name:'Stop',exact:true}).click()
+  await openLatest(f.page)
   await f.page.getByRole('button',{name:'Play local Fast',exact:true}).waitFor()
   await f.page.getByRole('button',{name:'Play local Fast',exact:true}).waitFor()
   const recovery=await f.page.evaluate(async()=>{
@@ -97,20 +99,24 @@ try{
    await new Promise((resolve,reject)=>{const tx=db.transaction('records','readwrite');tx.objectStore('records').delete(row.key);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error)})
    return {bytes:[...new Uint8Array(await file.arrayBuffer())],account:row.account}
   })
-  await f.page.reload()
-  await f.page.getByText('No recordings saved in this browser for this account.',{exact:true}).waitFor()
-  const importFile=f.page.getByLabel('Open a trusted recovery manifest (.strecord)',{exact:true})
+  await f.page.reload();await overview(f.page)
+  await f.page.getByText('No recordings in this view yet.',{exact:true}).waitFor()
+  await deviceOptions(f.page);await f.page.getByText('Open recovery manifest',{exact:true}).click()
+  const importFile=f.page.getByLabel('Trusted recovery manifest (.strecord)',{exact:true})
   await importFile.setInputFiles({name:'recovery.strecord',mimeType:'application/octet-stream',buffer:Buffer.from(recovery.bytes)})
+  await openLatest(f.page);await deviceOptions(f.page);await f.page.getByText('Open recovery manifest',{exact:true}).click()
   await f.page.getByRole('button',{name:'Play local Fast',exact:true}).waitFor()
   const corrupt=Buffer.from(recovery.bytes);corrupt[corrupt.length-1]^=1
   await importFile.setInputFiles({name:'tampered.strecord',mimeType:'application/octet-stream',buffer:corrupt})
   await f.page.getByRole('alert').filter({hasText:/checksum|signature|identity/}).waitFor()
   assert.equal(await f.page.getByRole('button',{name:'Play local Fast',exact:true}).count(),1)
   f.account('44444444-4444-4444-8444-444444444444');await f.page.evaluate(()=>window.dispatchEvent(new Event('focus')))
-  await f.page.getByText('No recordings saved in this browser for this account.',{exact:true}).waitFor()
+  await overview(f.page);await f.page.getByText('No recordings in this view yet.',{exact:true}).waitFor()
+  await deviceOptions(f.page);await f.page.getByText('Open recovery manifest',{exact:true}).click()
   await importFile.setInputFiles({name:'other-account.strecord',mimeType:'application/octet-stream',buffer:Buffer.from(recovery.bytes)})
   await f.page.getByRole('alert').filter({hasText:/another account/}).waitFor()
   f.account(baseUser.id);await f.page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await openLatest(f.page)
   await f.page.getByRole('button',{name:'Play local Fast',exact:true}).waitFor()
   result.groups.push('encrypted folder manifest reimports after index loss; tampering and another account rejected without deleting valid local files')
   result.groups.push('controlled folder permission loss pauses; original encrypted files and destination retained; permission recovery succeeds')
@@ -123,16 +129,16 @@ try{
   await f.page.getByRole('button',{name:'Stop',exact:true}).click()
   await f.page.waitForTimeout(500)
   await f.page.evaluate(()=>window.__full=false)
-  await f.page.reload()
+  await f.page.reload();await openLatest(f.page)
   await f.page.getByRole('button',{name:'Finish saved samples',exact:true}).first().click()
   await f.page.getByRole('button',{name:'Play local Fast',exact:true}).waitFor()
   result.groups.push('controlled exhausted quota rejects uncommitted writes; reload and retained samples recover')
  }finally{await f.context.close()}
  f=await fixture()
  try{
-  await start(f.page);await f.page.reload()
+  await start(f.page);await f.page.reload();await openLatest(f.page)
   await f.page.getByRole('button',{name:'Resume with new screen permission',exact:true}).waitFor()
-  assert.match(await f.page.locator('.recording-list').innerText(),/did not continue while closed/)
+  assert.match(await f.page.locator('.recording-detail').innerText(),/did not continue while closed/)
   await f.page.getByRole('button',{name:'Resume with new screen permission',exact:true}).click()
   await f.page.getByRole('button',{name:'Pause',exact:true}).waitFor()
   await f.page.waitForTimeout(1300)
@@ -140,13 +146,16 @@ try{
   await f.page.getByRole('heading',{name:'We couldn’t check your session'}).waitFor()
   assert.equal(await f.page.getByRole('button',{name:'Pause',exact:true}).count(),1)
   f.failure(false);await f.page.getByRole('button',{name:'Check session again',exact:true}).click()
-  await f.page.getByRole('heading',{name:'Record a timelapse'}).waitFor()
+  await overview(f.page)
+  await f.page.getByRole('heading',{name:'Start a session'}).waitFor()
   f.account('44444444-4444-4444-8444-444444444444');await f.page.evaluate(()=>window.dispatchEvent(new Event('focus')))
-  await f.page.getByRole('heading',{name:'Record a timelapse'}).waitFor()
+  await overview(f.page)
+  await f.page.getByRole('heading',{name:'Start a session'}).waitFor()
   await f.page.waitForTimeout(1500)
   assert.equal(await f.page.getByLabel('Current recording').count(),0)
   assert.equal(await f.page.getByRole('button',{name:'Play local Fast',exact:true}).count(),0)
   f.account(baseUser.id);await f.page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await openLatest(f.page)
   await f.page.getByRole('button',{name:'Play local Fast',exact:true}).waitFor()
   result.groups.push('durable reopen/resume; session503 retains engine; confirmed account change seals/hides previous account and preserves its encrypted recovery')
  }finally{await f.context.close()}
@@ -155,6 +164,7 @@ try{
   await f.page.getByLabel('Mode',{exact:true}).selectOption('both');await start(f.page)
   await f.page.getByRole('button',{name:'Resume',exact:true}).waitFor({timeout:30000})
   await f.page.getByRole('button',{name:'Stop',exact:true}).click()
+  await openLatest(f.page)
   await f.page.getByRole('button',{name:'Play local Screenshots',exact:true}).waitFor({timeout:120000})
   assert.equal(await f.page.getByRole('button',{name:'Play local Fast',exact:true}).count(),0)
   await f.page.getByRole('button',{name:'Retry unfinished artifact',exact:true}).click()

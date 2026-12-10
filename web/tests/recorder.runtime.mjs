@@ -1,3 +1,4 @@
+import {openLatest} from './support/ui-navigation.mjs'
 import {verifyPlayback} from './support/playback.mjs'
 import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
 import assert from 'node:assert/strict'
@@ -50,7 +51,7 @@ async function runCase({mode,width,height,quality='standard',count,portrait=fals
  },{width,height,noise})
  page.on('pageerror',e=>result.errors.push(e.message));page.on('console',m=>{if(m.type()==='error')result.errors.push(m.text())})
  try{
-  await page.goto(origin);await page.getByRole('heading',{name:'Record a timelapse'}).waitFor()
+  await page.goto(origin);await page.getByRole('heading',{name:'Start a session'}).waitFor()
   await page.getByLabel('Mode',{exact:true}).selectOption(mode);await page.getByLabel('Quality',{exact:true}).selectOption(quality)
   const began=Date.now()
   await page.getByRole('button',{name:'Start recording',exact:true}).click()
@@ -69,9 +70,10 @@ async function runCase({mode,width,height,quality='standard',count,portrait=fals
   await page.evaluate(n=>{window.__time=n},mode==='screenshots'?61000:count*1000)
   const stopAt=Date.now()
   await page.getByRole('button',{name:'Stop',exact:true}).click()
+  await openLatest(page)
   const last=page.getByRole('button',{name:mode==='screenshots'?'Play local Screenshots':'Play local Fast',exact:true})
   await last.waitFor({timeout:180000})
-  const outputText=await page.locator('.recording-output > p:first-child').allTextContents()
+  const outputText=await page.locator('.recording-output > p').allTextContents()
   const data={mode,input:[width,height],quality,noise,captureText,outputText,stopToSavedMS:Date.now()-stopAt,wallMS:Date.now()-began,outputs:{}}
   for(const kind of mode==='both'?['Fast','Screenshots']:mode==='screenshots'?['Screenshots']:['Fast']){
    await page.getByRole('button',{name:'Play local '+kind,exact:true}).click()

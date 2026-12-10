@@ -1,3 +1,4 @@
+import {openLatest,overview,chooseWorkspace} from './support/ui-navigation.mjs'
 import {verifyPlayback} from './support/playback.mjs'
 import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
 import assert from 'node:assert/strict'
@@ -11,7 +12,7 @@ const out=evidenceURL()
 const result={controlledSignedIssuer:true,realAPI:true,realRiver:true,controlledScreen:true,network:[],expectedHTTP:[],errors:[],groups:[],metrics:{}}
 const page=await context.newPage();page.setDefaultTimeout(15000)
 page.on('pageerror',e=>result.errors.push(e.message))
-page.on('console',m=>{if(m.type()==='error'){if(m.text().startsWith('Failed to load resource: the server responded with a status of 401'))result.expectedHTTP.push(m.text());else result.errors.push(m.text())}})
+page.on('console',m=>{if(m.type()==='error'){if(m.text().startsWith('Failed to load resource: the server responded with a status of 401')||m.text().startsWith('Failed to load resource: the server responded with a status of 404')&&result.network.some(r=>r.status===404&&r.path.endsWith('/encryption')))result.expectedHTTP.push(m.text());else result.errors.push(m.text())}})
 page.on('response',r=>result.network.push({method:r.request().method(),path:new URL(r.url()).pathname,status:r.status()}))
 await context.addInitScript(()=>{
  const originalFetch=window.fetch.bind(window);window.__captureAttempts=[];window.__chunkAttempts=[];let lostCapture=false,lostChunk=false
@@ -19,11 +20,12 @@ await context.addInitScript(()=>{
  Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{const c=document.createElement('canvas');c.width=640;c.height=360;const g=c.getContext('2d');g.fillStyle='#3155a6';g.fillRect(0,0,640,360);const source=c.captureStream(5);window.__activeSource=source;return source}})})
 try{
  await page.goto(origin+'/__fixture/session').catch(error=>{if(!error.message.includes('ERR_ABORTED'))throw error});await page.goto(origin)
- await page.getByRole('button',{name:/Real API browser fixture/}).click()
+ await chooseWorkspace(page,'Real API browser fixture')
  await page.getByRole('button',{name:'Enable encrypted uploads',exact:true}).click()
  await page.getByRole('button',{name:'Start recording',exact:true}).waitFor({state:'visible'})
  await page.getByLabel('Mode',{exact:true}).selectOption('both')
  await page.getByRole('button',{name:'Start recording',exact:true}).click()
+ await openLatest(page)
  await page.getByRole('button',{name:'Resume with new screen permission',exact:true}).waitFor()
  await page.getByRole('button',{name:'Resume with new screen permission',exact:true}).click()
  await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
@@ -44,6 +46,7 @@ try{
  assert.match(await page.locator('.recording-output').first().innerText(),/Waiting for connection/,'interrupted upload must not claim it is still transmitting after reopen')
  await page.getByRole('button',{name:'Upload Fast',exact:true}).click()
  await page.getByRole('button',{name:'Play server copy',exact:true}).waitFor({timeout:120000})
+ await page.locator('.server-artifacts').getByText('Received by server · ciphertext signature verified',{exact:true}).first().waitFor()
  result.groups.push('browser reload during a partially committed real upload preserves ciphertext and resumes at authoritative server offset')
  result.groups.push('actual FFmpeg output encrypted locally, real finalize/intake/chunks/complete/River signature availability')
  const recordingPath=result.network.find(r=>r.path.endsWith('/capture')&&r.method==='PUT').path.slice(0,-8)
@@ -51,6 +54,7 @@ try{
  assert.equal(first.cloud_available,false);assert.equal(first.cloud_playable,false)
  await page.getByRole('button',{name:'Upload Screenshots',exact:true}).click()
  await page.getByRole('button',{name:'Play server copy',exact:true}).nth(1).waitFor({timeout:120000})
+ await page.waitForFunction(()=>[...document.querySelectorAll('.server-artifacts .recording-output')].filter(e=>e.innerText.includes('Received by server · ciphertext signature verified')).length===2)
  const both=await page.evaluate(async path=>(await fetch(path)).json(),recordingPath)
  assert.equal(both.cloud_available,true);assert.equal(both.cloud_playable,false);assert.equal(both.active_ms,first.active_ms)
  result.retry.chunkAcknowledgementRecovered=await page.evaluate(()=>window.__chunkAttempts.length>1&&window.__chunkAttempts[0].id===window.__chunkAttempts[1].id&&window.__chunkAttempts[0].path===window.__chunkAttempts[1].path)
@@ -77,8 +81,10 @@ try{
  result.groups.push('enrolled device restored after reload without silent replacement or redundant MFA enrollment')
  await page.evaluate(()=>{window.__skipAck=true})
  // Stalled playback uses production service/UI against a real previously uploaded copy.
+ await overview(page)
  await page.getByRole('button',{name:'Start recording',exact:true}).click()
  await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
+ await openLatest(page)
  let releasePlayback,playbackRequested
  const playbackGate=new Promise(resolve=>{releasePlayback=resolve}),requested=new Promise(resolve=>{playbackRequested=resolve})
  const intercept=async route=>{playbackRequested();await playbackGate;await route.continue().catch(()=>{})}
@@ -96,6 +102,7 @@ try{
   result.metrics.stalledPlaybackStopMS=Date.now()-stoppedAt
   await page.getByRole('button',{name:'Cancel playback',exact:true}).waitFor({state:'detached'})
  }finally{releasePlayback();await page.unroute('**/media/*/encryption',intercept)}
+ await overview(page)
  await page.getByRole('button',{name:'Start recording',exact:true}).waitFor()
  await page.getByRole('button',{name:'Start recording',exact:true}).waitFor({state:'visible'})
  result.groups.push('rendered Pause/Stop remain usable during stalled real-server playback; Stop promptly ends capture and cancels playback')

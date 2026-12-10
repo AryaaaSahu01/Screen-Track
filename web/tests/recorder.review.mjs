@@ -1,3 +1,4 @@
+import {openLatest,deviceOptions} from './support/ui-navigation.mjs'
 import {verifyPlayback} from './support/playback.mjs'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
@@ -49,8 +50,8 @@ async function fixture({slow=false,folder=false}={}){
  page.on('console',m=>{if(m.type()==='error')result.errors.push(m.text())})
  page.on('response',r=>{const u=new URL(r.url());if(u.origin===origin)result.network.push({method:r.request().method(),path:u.pathname,status:r.status()})})
  try{
-  await page.goto(origin);await page.getByRole('heading',{name:'Record a timelapse'}).waitFor()
-  if(folder)await page.getByRole('button',{name:'Choose folder',exact:true}).click()
+  await page.goto(origin);await page.getByRole('heading',{name:'Start a session'}).waitFor()
+  if(folder){await deviceOptions(page);await page.getByRole('button',{name:'Choose folder',exact:true}).click()}
   await page.getByRole('button',{name:'Start recording',exact:true}).click()
   await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
   return {context,page}
@@ -59,6 +60,7 @@ async function fixture({slow=false,folder=false}={}){
 async function stopped(page){
  await page.getByRole('button',{name:'Stop',exact:true}).click()
  assert.ok(await page.evaluate(()=>window.__source.getTracks().every(t=>t.readyState==='ended')))
+ await openLatest(page)
  await page.getByRole('button',{name:'Play local Fast',exact:true}).waitFor({timeout:120000})
 }
 try{

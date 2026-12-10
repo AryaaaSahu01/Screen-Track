@@ -13,9 +13,10 @@ import type {SessionState} from '../session/session.ts'
 import type {Workspace} from '../../lib/api.ts'
 import {requestDisplayCapture,stopDisplayCapture,captureErrorMessage} from '../../lib/displayCapture.ts'
 type Entry={record:LocalRecording;destination:Destination}
-type State={accountId:string|null;active:LocalRecording|null;stream:MediaStream|null;records:Entry[];destination:Destination;choosing:boolean;preparing:boolean;busy:boolean;enrolled:boolean;canCancel:boolean;error:string|null;playbackLoading:boolean;playback:{url:string;label:string}|null}
+export type PlaybackEntry={record:Pick<LocalRecording,'accountId'|'workspaceId'|'workspaceName'|'id'> & {finals?:LocalRecording['finals']};destination?:Destination}
+type State={accountId:string|null;active:LocalRecording|null;stream:MediaStream|null;records:Entry[];recordsStatus:'idle'|'loading'|'ready'|'error';nextDestination:Destination|null;destination:Destination;choosing:boolean;preparing:boolean;busy:boolean;enrolled:boolean;canCancel:boolean;error:string|null;playbackLoading:boolean;playback:{url:string;label:string;recordingId:string;workspaceId:string}|null}
 export class RecorderService{
- private state:State={accountId:null,active:null,stream:null,records:[],destination:{label:'Browser-private storage (this profile)',directory:null},choosing:false,preparing:false,busy:false,enrolled:false,canCancel:false,error:null,playbackLoading:false,playback:null}
+ private state:State={accountId:null,active:null,stream:null,records:[],recordsStatus:'idle',nextDestination:null,destination:{label:'Browser-private storage (this profile)',directory:null},choosing:false,preparing:false,busy:false,enrolled:false,canCancel:false,error:null,playbackLoading:false,playback:null}
  private listeners=new Set<()=>void>()
  private expirationListeners=new Set<()=>void>()
  private engine:RecorderEngine|null=null
@@ -56,20 +57,20 @@ export class RecorderService{
   if(session.status==='signed_in'){
    if(this.state.accountId===session.user.id)return
    const account=session.user.id,version=++this.identityVersion
-   this.retireIdentity();this.state={...this.state,accountId:account,active:null,stream:null,records:[],enrolled:false,error:null,busy:false,choosing:false,preparing:false};this.publish()
+   this.retireIdentity();this.state={...this.state,accountId:account,active:null,stream:null,records:[],recordsStatus:'loading',nextDestination:null,destination:{label:'Browser-private storage (this profile)',directory:null},enrolled:false,error:null,busy:false,choosing:false,preparing:false};this.publish()
    const signal=this.requests.signal
    this.accountLoading=(async()=>{
     const keys=await localRepository.identity(account)
     const [records,destination]=await Promise.all([localRepository.list(account),localRepository.defaultDestination(account)])
     if(version===this.identityVersion){
-     this.publish({records,destination})
+     this.publish({records,destination,recordsStatus:'ready'})
      const id=await signerId(keys)
      if(version!==this.identityVersion)return
      void this.api(signal).request<{items:{key_id:string;revoked_at:string|null}[]}>('/api/v1/me/signing-keys').then(list=>{if(version===this.identityVersion)this.publish({enrolled:Array.isArray(list.items)&&list.items.some(k=>k.key_id===id&&!k.revoked_at)})}).catch(()=>{})
     }
-   })().catch(error=>{if(version===this.identityVersion)this.fail(error)})
+   })().catch(error=>{if(version===this.identityVersion){this.publish({recordsStatus:'error'});this.fail(error)}})
   }else if(session.status==='signed_out'){
-   ++this.identityVersion;this.retireIdentity();this.state={...this.state,accountId:null,active:null,stream:null,records:[],enrolled:false,error:null,busy:false,choosing:false,preparing:false};this.publish()
+   ++this.identityVersion;this.retireIdentity();this.state={...this.state,accountId:null,active:null,stream:null,records:[],recordsStatus:'loading',nextDestination:null,destination:{label:'Browser-private storage (this profile)',directory:null},enrolled:false,error:null,busy:false,choosing:false,preparing:false};this.publish()
   }
  }
  private retireIdentity(){
@@ -82,25 +83,26 @@ export class RecorderService{
  }
  private fail(error:unknown){this.publish({error:error instanceof Error?error.message:'The recording could not be completed. Committed encrypted files are retained.',busy:false,choosing:false,preparing:false})}
  clearError(){this.publish({error:null})}
- async folder(){
+ useDefaultDestination(){this.publish({nextDestination:null,error:null})}
+ async folder(once=false){
   const account=this.state.accountId,version=this.identityVersion
   if(!account)return
   try{
    const destination=await chooseFolder()
    if(version!==this.identityVersion)return
-   await localRepository.setDefault(account,destination)
-   if(version===this.identityVersion)this.publish({destination,error:null})
+   if(!once)await localRepository.setDefault(account,destination)
+   if(version===this.identityVersion)this.publish(once?{nextDestination:destination,error:null}:{destination,error:null})
   }catch(error){if(version===this.identityVersion&&!(error instanceof DOMException&&error.name==='AbortError'))this.fail(error)}
  }
- async browserStorage(){
+ async browserStorage(once=false){
   const account=this.state.accountId,version=this.identityVersion
   if(!account)return
   const destination={label:'Browser-private storage (this profile)',directory:null}
   try{
    await navigator.storage.persist()
    if(version!==this.identityVersion)return
-   await localRepository.setDefault(account,destination)
-   if(version===this.identityVersion)this.publish({destination,error:null})
+   if(!once)await localRepository.setDefault(account,destination)
+   if(version===this.identityVersion)this.publish(once?{nextDestination:destination,error:null}:{destination,error:null})
   }catch(error){if(version===this.identityVersion)this.fail(error)}
  }
  async enableUploads(){
@@ -133,7 +135,7 @@ export class RecorderService{
  private unlock(token?:symbol){if(token&&this.releaseLock?.id!==token)return;this.releaseLock?.release();this.releaseLock=null}
  async start(workspace:Pick<Workspace,'id'|'name'|'kind'>,mode:RecordingMode,quality:'standard'|'high',existing?:Entry){
   if(this.engine||this.state.choosing||this.state.busy||!this.state.accountId)return
-  const account=this.state.accountId,version=this.identityVersion,destination=existing?.destination??this.state.destination,signal=this.requests.signal
+  const account=this.state.accountId,version=this.identityVersion,signal=this.requests.signal
   const guard=()=>{if(signal.aborted||version!==this.identityVersion||this.state.accountId!==account)throw new DOMException('Account context changed','AbortError')}
   this.publish({choosing:true,preparing:false,error:null})
   // Preserve the user gesture: ask for the source before any awaited work.
@@ -144,6 +146,7 @@ export class RecorderService{
   try{
    stream=await requested;guard();this.publish({preparing:true})
    await this.accountLoading;guard()
+   const destination=existing?.destination??this.state.nextDestination??this.state.destination
    await this.retiring;guard()
    lockToken=await this.lock();guard()
    await localRepository.permission(destination,true);guard()
@@ -184,6 +187,7 @@ export class RecorderService{
    }
    guard();await localRepository.save(r,destination);guard()
    await this.attach(stream,r,destination);stream=null
+   if(!existing)this.publish({nextDestination:null})
   }catch(error){
    stopDisplayCapture(stream)
    if(lockToken&&this.releaseLock?.id===lockToken)this.encoder.close()
@@ -320,7 +324,8 @@ export class RecorderService{
  }
  async reload(){
   const account=this.state.accountId,version=this.identityVersion;if(!account)return
-  try{const records=await localRepository.list(account);if(version===this.identityVersion)this.publish({records})}catch(error){this.fail(error)}
+  this.publish({recordsStatus:'loading'})
+  try{const records=await localRepository.list(account);if(version===this.identityVersion)this.publish({records,recordsStatus:'ready'})}catch(error){if(version===this.identityVersion){this.publish({recordsStatus:'error'});this.fail(error)}}
  }
  async finishLocal(entry:Entry){
   if(this.engine||this.state.busy||entry.record.accountId!==this.state.accountId)return
@@ -353,7 +358,7 @@ export class RecorderService{
    await uploadFinal(entry.record,kind,file,this.api(signal),async()=>{await localRepository.save(entry.record,entry.destination);if(!signal.aborted)this.publish()},signal)
   }catch(error){if(!signal.aborted)this.fail(error)}finally{if(!signal.aborted){this.publish({busy:false});await this.reload()}}
  }
- async playback(entry:Entry,kind:Kind,server=false){
+ async playback(entry:PlaybackEntry,kind:Kind,server=false){
   const account=this.state.accountId,version=this.identityVersion
   if(entry.record.accountId!==account||this.state.busy)return
   this.closePlayback()
@@ -373,14 +378,14 @@ export class RecorderService{
     const response=await fetch(path,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal})
     if(response.status===401)this.expired(controller.signal)
     const cipher=await readCiphertext(response,undefined,{signal:controller.signal})
-    const opened=await openArtifact(result.encryption,cipher,keys,{account_id:account!,workspace_id:entry.record.workspaceId,recording_id:entry.record.id,artifact:kind,artifact_id:entry.record.finals[kind]!.file.id})
+    const opened=await openArtifact(result.encryption,cipher,keys,{account_id:account!,workspace_id:entry.record.workspaceId,recording_id:entry.record.id,artifact:kind,artifact_id:entry.record.finals?.[kind]?.file.id??result.encryption.artifact_id})
     try{if(JSON.parse(new TextDecoder().decode(opened.metadata)).purpose!=='final')throw Error('The encrypted object is not a final recording.');bytes=opened.bytes}catch(error){opened.bytes.fill(0);throw error}finally{opened.metadata.fill(0)}
    }else{
-    const output=entry.record.finals[kind];if(!output)throw Error('This artifact has not finished encoding.')
+    const output=entry.record.finals?.[kind];if(!output||!entry.destination)throw Error('This artifact has not finished encoding on this device.')
     bytes=await localRepository.read(entry.record,entry.destination,output.file)
    }
    if(version!==this.identityVersion||controller.signal.aborted||this.playbackRequest!==controller)return
-   this.publish({playback:{url:URL.createObjectURL(new Blob([bytes],{type:'video/mp4'})),label:kind+' · '+entry.record.workspaceName}})
+   this.publish({playback:{url:URL.createObjectURL(new Blob([bytes],{type:'video/mp4'})),label:kind+' · '+entry.record.workspaceName,recordingId:entry.record.id,workspaceId:entry.record.workspaceId}})
   }catch(error){
    if(version===this.identityVersion&&this.playbackRequest===controller&&(!controller.signal.aborted||controller.signal.reason?.name==='TimeoutError'))this.publish({error:controller.signal.reason?.name==='TimeoutError'?controller.signal.reason.message:error instanceof Error?error.message:'Playback failed. The encrypted recording is retained.'})
   }finally{

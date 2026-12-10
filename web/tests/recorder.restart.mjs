@@ -1,3 +1,4 @@
+import {openLatest} from './support/ui-navigation.mjs'
 import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
@@ -14,7 +15,7 @@ async function launch(){
  await context.route('**/api/v1/**',r=>{const path=new URL(r.request().url()).pathname;return r.fulfill({json:path==='/api/v1/me'?user:path==='/api/v1/me/signing-keys'?{items:[]}:path==='/api/v1/workspaces'?{items:[workspace]}:workspace})})
  await context.addInitScript(()=>{window.__screenGrants=0;Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{window.__screenGrants++;const c=document.createElement('canvas');c.width=640;c.height=360;c.getContext('2d').fillRect(0,0,640,360);return c.captureStream(5)}})})
  const page=await context.newPage();page.setDefaultTimeout(20000);page.on('pageerror',e=>result.errors.push(e.message));page.on('dialog',d=>d.accept())
- await page.goto(origin);await page.getByRole('heading',{name:'Record a timelapse'}).waitFor()
+ await page.goto(origin);await page.getByRole('heading',{name:'Start a session'}).waitFor()
  return {context,page}
 }
 let current
@@ -26,8 +27,9 @@ try{
  await current.context.close();current=null
  await new Promise(resolve=>setTimeout(resolve,1500))
  current=await launch()
+ await openLatest(current.page)
  await current.page.getByRole('button',{name:'Resume with new screen permission',exact:true}).waitFor()
- result.reopened=await current.page.locator('.recording-list').innerText()
+ result.reopened=await current.page.locator('.recording-detail').innerText()
  assert.match(result.reopened,/did not continue while closed/)
  assert.equal(await current.page.evaluate(()=>window.__screenGrants),0)
  await current.page.getByRole('button',{name:'Resume with new screen permission',exact:true}).click()
@@ -35,7 +37,7 @@ try{
  assert.equal(await current.page.evaluate(()=>window.__screenGrants),1)
  await current.page.getByRole('button',{name:'Stop',exact:true}).click()
  await current.page.getByRole('button',{name:'Play local Fast',exact:true}).waitFor({timeout:120000})
- result.output=await current.page.locator('.recording-output > p:first-child').innerText()
+ result.output=await current.page.locator('.recording-output > p').innerText()
  await current.page.getByRole('button',{name:'Play local Fast',exact:true}).click()
  const video=current.page.getByLabel('Locally decrypted timelapse');await video.waitFor()
  await video.evaluate(v=>new Promise((resolve,reject)=>{if(v.readyState>=1)return resolve();v.onloadedmetadata=()=>resolve();v.onerror=()=>reject(Error('Recovered playback failed'))}))

@@ -46,7 +46,7 @@ function userResponse(value: unknown): User {
   if (typeof row.elevated !== 'boolean') throw new Error('Invalid session')
   return { id: uuid(row.id), email: text(row.email), display_name: text(row.display_name), elevated: row.elevated }
 }
-function workspaceResponse(value: unknown): Workspace {
+export function workspaceResponse(value: unknown): Workspace {
   const row = object(value)
   if (row.kind !== 'personal' && row.kind !== 'business') throw new Error('Invalid workspace kind')
   if (!['owner', 'coordinator', 'reviewer', 'member'].includes(text(row.role))) throw new Error('Invalid role')
@@ -69,7 +69,7 @@ export function asApiError(error: unknown): ApiError {
 type Fetcher = (path: string, options: RequestInit) => Promise<Response>
 export function createApi(fetcher: Fetcher = (path, options) => globalThis.fetch(path, options), options: { now?: () => number; timeoutMs?: number } = {}) {
   const now = options.now ?? Date.now
-  async function perform<T>(path: string, method: string, signal: AbortSignal | undefined, decode: ((value: unknown) => T) | null, body?: CreateWorkspaceInput): Promise<T> {
+  async function perform<T>(path: string, method: string, signal: AbortSignal | undefined, decode: ((value: unknown) => T) | null, body?: unknown): Promise<T> {
     const controller = new AbortController()
     const abort = () => controller.abort()
     let timedOut = false
@@ -123,6 +123,9 @@ export function createApi(fetcher: Fetcher = (path, options) => globalThis.fetch
   }
   const validId = (id: string) => { if (!isUUID(id)) throw new ApiError('invalid', 'The workspace identifier is invalid.') }
   return {
+    read: <T>(path:string, decode:(value:unknown)=>T, signal?:AbortSignal) => { if(!new RegExp('^/api/v1/[a-zA-Z0-9_/?=&%-]+$').test(path))throw new ApiError('invalid','Invalid API path.');return perform(path,'GET',signal,decode) },
+    head: (path:string, signal?:AbortSignal) => { if(!new RegExp('^/api/v1/[a-zA-Z0-9_/?=&%-]+$').test(path))throw new ApiError('invalid','Invalid API path.');return perform(path,'HEAD',signal,()=>path) },
+    mutate: <T>(path:string, method:'POST'|'PUT'|'DELETE', body:unknown, decode:((value:unknown)=>T)|null, signal?:AbortSignal) => {if(!new RegExp('^/api/v1/[a-zA-Z0-9_/-]+$').test(path))throw new ApiError('invalid','Invalid API path.');return perform<T>(path,method,signal,decode,body)},
     me: (signal?: AbortSignal) => perform('/api/v1/me', 'GET', signal, userResponse),
     logout: (signal?: AbortSignal) => perform<void>('/api/v1/auth/logout', 'POST', signal, null),
     stepUp: (signal?: AbortSignal) => perform('/api/v1/auth/step-up', 'POST', signal, value => {

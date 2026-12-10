@@ -4,6 +4,7 @@ async (rootPage, options = {}) => {
   const assert = (value, message = 'Assertion failed') => { if (!value) throw new Error(message) }
   assert.equal = (actual, expected) => assert(actual === expected, `Expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`)
   assert.deepEqual = (actual, expected) => assert.equal(JSON.stringify(actual), JSON.stringify(expected))
+  const appOrigin = options.origin || 'http://localhost:5173'
   const directory = options.evidenceDirectory || 'C:/Users/working buddy/Desktop/project 2/tmp/shell'
   const context = await rootPage.context().browser().newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light', reducedMotion: 'reduce' })
   const page = await context.newPage()
@@ -39,7 +40,7 @@ async (rootPage, options = {}) => {
     if (path === '/api/v1/me/signing-keys') return json({ items: [] })
     if (path === '/api/v1/me') return model.meStatus ? json(error(model.meStatus), model.meStatus) : model.account ? json({ ...users[model.account], elevated: model.elevated }) : json(error(401), 401)
     if (path === '/api/v1/auth/logout') { if (model.logoutStatus === 204) { model.account = null; return route.fulfill({ status: 204 }) } return json(error(model.logoutStatus), model.logoutStatus) }
-    if (path === '/api/v1/auth/step-up') return json({ authorization_url: 'http://localhost:5173/fixture-provider' })
+    if (path === '/api/v1/auth/step-up') return json({ authorization_url: appOrigin+'/fixture-provider' })
     if (path === '/api/v1/workspaces' && request.method() === 'GET') {
       if (model.account === B) return json({ items: [accountBWorkspace] })
       if (model.empty) return json({ items: [] })
@@ -53,6 +54,8 @@ async (rootPage, options = {}) => {
       model.rows = model.rows.filter(row => row.id !== C).concat(result)
       return json(result, 201)
     }
+    if(path.endsWith('/recordings'))return json({items:[]})
+    if(path.endsWith('/calendar'))return json({month:url.searchParams.get('month'),time_zone:'UTC',days:[]})
     if (path.endsWith('/' + W) && model.delayDetail) { const gate = deferred(); releaseDetail = gate.release; await gate.promise }
     if (model.detailStatus && path.endsWith('/' + W)) return json(error(model.detailStatus), model.detailStatus)
     const id = path.split('/').pop()
@@ -71,9 +74,9 @@ async (rootPage, options = {}) => {
       return canvas.captureStream(1)
     } })
   })
-  const go = async () => { await page.goto('http://localhost:5173/'); await page.getByRole('main').waitFor() }
-  const heading = name => page.getByRole('heading', { level: 1, name, exact: true })
-  const choice = name => page.getByRole('navigation', { name: 'Workspace selection' }).getByRole('button', { name: new RegExp(name) })
+  const go = async () => { await page.goto(appOrigin+'/'); await page.getByRole('main').waitFor() }
+  const heading = name => page.getByRole('heading', { level: 1, name, exact: true }).or(page.locator('.content-heading').filter({hasText:name}).getByRole('heading',{level:1}))
+  const choice = name => ({click:async()=>{const select=page.getByLabel('Workspace',{exact:true});await select.selectOption({label:(await select.locator('option').allTextContents()).find(label=>label.startsWith(name+' · '))})}})
   const accountSignal = async () => { await page.evaluate(() => { const channel = new BroadcastChannel('screen-track.session'); channel.postMessage('session-changed'); channel.close() }) }
   const posts = () => calls.filter(call => call.path === '/api/v1/workspaces' && call.method === 'POST')
   const until = async (predicate, label) => { for (let i = 0; i < 100; i++) { if (predicate()) return; await page.waitForTimeout(20) } throw new Error('Timed out: ' + label) }
@@ -100,7 +103,7 @@ async (rootPage, options = {}) => {
     await page.reload()
     await heading(business.name).waitFor()
     const storageKeys = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)])
-    assert(storageKeys.every(key => key.startsWith('screen-track.workspace:') || key.startsWith('screen-track.creation:')), 'Only allowed account-scoped data is persisted')
+    assert(storageKeys.every(key => key.startsWith('screen-track.workspace:') || key.startsWith('screen-track.creation:') || key==='screen-track.theme'), 'Only allowed account-scoped data is persisted')
     passed.push('Callback rehydration, all-page pagination, fresh effective role and reload selection')
 
     await page.evaluate(({ A, Z }) => localStorage.setItem('screen-track.workspace:' + A, Z), { A, Z })
@@ -128,6 +131,7 @@ async (rootPage, options = {}) => {
     assert.equal(await heading(business.name).count(), 0)
     passed.push('Rapid workspace switching discards deliberately delayed responses')
 
+    await page.locator('details.preview-disclosure > summary').click()
     await page.evaluate(() => { window.__fixtureCaptureDenied = true })
     await page.getByRole('button', { name: 'Choose a screen', exact: true }).click()
     await page.getByRole('alert').filter({ hasText: 'cancelled or denied' }).waitFor()
@@ -139,7 +143,7 @@ async (rootPage, options = {}) => {
     assert((await page.evaluate(() => window.__fixtureStops)) > 0)
     passed.push('Capture denial, local synthetic preview and stream cleanup on workspace change')
 
-    await page.getByRole('button', { name: 'New workspace', exact: true }).click()
+    await page.getByLabel('Workspace',{exact:true}).selectOption('create')
     await heading('New business workspace').waitFor()
     await page.getByRole('button', { name: 'Create workspace', exact: true }).click()
     assert.equal(await page.locator(':focus').getAttribute('id'), 'workspace-name')
@@ -166,7 +170,7 @@ async (rootPage, options = {}) => {
     await page.getByRole('status').filter({ hasText: 'Workspace created.' }).waitFor()
     passed.push('Inline validation/focus, draft revalidation, duplicate protection and idempotent 503 retry')
 
-    await page.getByRole('button', { name: 'New workspace', exact: true }).click()
+    await page.getByLabel('Workspace',{exact:true}).selectOption('create')
     await page.getByLabel('Workspace name', { exact: true }).fill('Fixture throttled')
     model.createStatus = 429
     await page.getByRole('button', { name: 'Create workspace', exact: true }).click()
@@ -206,13 +210,15 @@ async (rootPage, options = {}) => {
     }
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
     await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.waitForFunction(()=>getComputedStyle(document.documentElement).colorScheme==='dark')
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark')
     await page.screenshot({ path: `${directory}/fixture-shell-dark.png`, fullPage: true })
     passed.push('Desktop/tablet/narrow layouts without horizontal overflow, dark theme and reduced motion')
 
     const contrast = (foreground, background) => {
       const luminance = hex => {
-        const channels = hex.trim().replace('#', '').match(/../g).map(channel => parseInt(channel, 16) / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+        let value=hex.trim().replace('#','');if(value.length===3)value=[...value].map(c=>c+c).join('')
+        const channels = value.match(/../g).map(channel => parseInt(channel, 16) / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
         return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722
       }
       const a = luminance(foreground), b = luminance(background)
@@ -220,6 +226,7 @@ async (rootPage, options = {}) => {
     }
     for (const colorScheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+      await page.waitForFunction(expected=>getComputedStyle(document.documentElement).colorScheme===expected,colorScheme)
       const tokens = await page.evaluate(() => {
         const style = getComputedStyle(document.documentElement)
         return Object.fromEntries(['text', 'muted', 'danger', 'surface', 'page', 'action', 'action-text'].map(name => [name, style.getPropertyValue('--' + name)]))
@@ -229,7 +236,7 @@ async (rootPage, options = {}) => {
       }
       assert(contrast(tokens['action-text'], tokens.action) >= 4.5, 'Action contrast')
     }
-    await page.getByRole('button', { name: 'New workspace', exact: true }).click()
+    await page.getByLabel('Workspace',{exact:true}).selectOption('create')
     await page.getByLabel('Workspace name', { exact: true }).fill('Valid name')
     await page.getByLabel('Time zone', { exact: true }).fill('invalid-zone')
     const invalidPosts = posts().length
@@ -244,8 +251,8 @@ async (rootPage, options = {}) => {
     users[A].display_name = 'A long display name '.repeat(20)
     model.rows = model.rows.map(row => row.id === W ? { ...row, name: '長'.repeat(120) } : row).concat(Array.from({ length: 52 }, (_, i) => ({ ...business, id: `eeeeeeee-eeee-4eee-8eee-${String(i).padStart(12, '0')}`, name: `Fixture additional ${i}` })))
     await go()
-    await page.getByRole('navigation', { name: 'Workspace selection' }).getByRole('button').last().waitFor()
-    assert.equal(await page.getByRole('navigation', { name: 'Workspace selection' }).getByRole('button').count(), 55)
+    await page.locator('#workspace-select option[value]:not([value=""]):not([value="create"]):not([value="join"])').last().waitFor({state:'attached'})
+    assert.equal(await page.locator('#workspace-select option[value]:not([value=""]):not([value="create"]):not([value="join"])').count(), 55)
     for (const width of [1024, 375]) {
       await page.setViewportSize({ width, height: 1000 })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
@@ -259,7 +266,7 @@ async (rootPage, options = {}) => {
     await heading('Fixture throttled').waitFor()
     passed.push('Light/dark text and action contrast, field-error/Cancel focus, 55 workspaces, long text and 200% text size')
 
-    await page.getByRole('button', { name: 'New workspace', exact: true }).click()
+    await page.getByLabel('Workspace',{exact:true}).selectOption('create')
     await page.getByLabel('Workspace name', { exact: true }).fill('Must not cross accounts')
     model.delayCreate = true
     releaseCreate = null
@@ -277,12 +284,12 @@ async (rootPage, options = {}) => {
 
     const peer = await context.newPage()
     peer.on('pageerror', error => pageErrors.push(error.message))
-    await peer.goto('http://localhost:5173/')
-    await peer.getByRole('heading', { level: 1, name: accountBWorkspace.name, exact: true }).waitFor()
+    await peer.goto(appOrigin+'/')
+    await peer.locator('.content-heading').filter({hasText:accountBWorkspace.name}).getByRole('heading',{level:1}).waitFor()
     await peer.getByRole('button', { name: 'Sign out', exact: true }).click()
     await page.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
     model.account = B
-    await peer.goto('http://localhost:5173/')
+    await peer.goto(appOrigin+'/')
     await heading(accountBWorkspace.name).waitFor()
     await peer.close()
     passed.push('Actual second tab logout and callback restoration propagate through non-persistent session messages')

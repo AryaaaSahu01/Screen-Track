@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ManagementView,JoinWorkspace } from '../features/management/ManagementView'
+import type { Workspace } from '../lib/api'
 import { ShellController } from './controller'
+import { NavigationStore } from './navigation'
+import { ThemeStore } from './theme'
+import { availableStorage } from '../lib/storage'
+import { RecordingHistory } from '../features/history/RecordingHistory'
+
 import { ErrorNotice, LoadingFeedback } from '../components/Feedback'
 import { WorkspaceNavigation } from '../features/workspaces/WorkspaceNavigation'
 import { CreateWorkspace } from '../features/workspaces/CreateWorkspace'
@@ -15,8 +22,39 @@ function Brand() {
 
 export function ApplicationShell() {
   const [controller] = useState(() => new ShellController())
+  const [navigation] = useState(() => new NavigationStore())
+  const [theme] = useState(() => new ThemeStore(availableStorage('localStorage'), window.matchMedia('(prefers-color-scheme: dark)')))
+  const route = useSyncExternalStore(navigation.subscribe,navigation.getSnapshot)
+  const themeState = useSyncExternalStore(theme.subscribe,theme.getSnapshot)
+  const [online,setOnline] = useState(()=>navigator.onLine)
+  const previousAccount = useRef<string|null>(null),createdHandled=useRef(false),requestedWorkspace=useRef('')
+  const expire=useCallback(()=>controller.session.expire(),[controller])
+  useEffect(()=>{document.documentElement.dataset.theme=themeState.resolved},[themeState.resolved])
+  useEffect(()=>{const changed=()=>setOnline(navigator.onLine);window.addEventListener('online',changed);window.addEventListener('offline',changed);return()=>{window.removeEventListener('online',changed);window.removeEventListener('offline',changed);navigation.stop();theme.stop()}},[navigation,theme])
   const session = useSyncExternalStore(controller.session.subscribe, controller.session.getSnapshot)
   const workspaces = useSyncExternalStore(controller.workspaces.subscribe, controller.workspaces.getSnapshot)
+  useEffect(()=>{
+    if(session.status!=='signed_in')return
+    const account=session.user.id
+    if(previousAccount.current&&previousAccount.current!==account){
+      previousAccount.current=account;requestedWorkspace.current='';navigation.navigate({...navigation.getSnapshot(),workspace:null,recording:null,date:null,month:null,query:'',invalid:null},true);return
+    }
+    previousAccount.current=account
+    if(workspaces.accountId!==account||route.invalid)return
+    if(workspaces.creation.status!=='success')createdHandled.current=false
+    if(workspaces.creation.status==='success'&&!createdHandled.current&&workspaces.selection.status!=='none'){
+      const createdId=workspaces.selection.status==='ready'?workspaces.selection.workspace.id:workspaces.selection.id
+      createdHandled.current=true;navigation.navigate({...navigation.getSnapshot(),workspace:createdId,view:'overview',recording:null,date:null,month:null,query:'',invalid:null});return
+    }
+    if(workspaces.creation.view||workspaces.list.status!=='ready')return
+    const selected=workspaces.selection.status==='ready'?workspaces.selection.workspace.id:workspaces.selection.status==='none'?null:workspaces.selection.id
+    if(route.workspace&&selected!==route.workspace){
+      const request=account+':'+route.workspace
+      if(requestedWorkspace.current!==request){requestedWorkspace.current=request;void controller.workspaces.select(route.workspace,false)}
+    }else if(!route.workspace&&workspaces.selection.status==='ready')navigation.navigate({...route,workspace:workspaces.selection.workspace.id},true)
+    else if(selected===route.workspace)requestedWorkspace.current=''
+  },[session,workspaces,route,controller,navigation])
+  useEffect(()=>{if(route.view||route.recording)heading.current?.focus()},[route.view,route.recording])
   const stepUpWait = useRetryDelay(session.status === 'signed_in' ? session.actionError?.retryAt : null)
   const heading = useRef<HTMLHeadingElement>(null)
   const previewPhase = useRef({ phase: 'idle', changedAt: 0 })
@@ -72,6 +110,34 @@ export function ApplicationShell() {
   const stepUpPending = session.status === 'signed_in' && session.elevation === 'pending'
   const recording = useSyncExternalStore(recorderService.subscribe, recorderService.getSnapshot)
   const selection = workspaces.selection
+  const refreshManagement = async () => {
+    const before=controller.session.getSnapshot(),selected=navigation.getSnapshot().workspace
+    if(before.status!=='signed_in')return
+    await controller.workspaces.reload()
+    const after=controller.session.getSnapshot(),state=controller.workspaces.getSnapshot()
+    if(after.status!=='signed_in'||after.user.id!==before.user.id||state.list.status!=='ready')return
+    if(selected&&!state.list.items.some(w=>w.id===selected)){
+      const personal=state.list.items.find(w=>w.kind==='personal')
+      navigation.navigate({...navigation.getSnapshot(),view:'overview',workspace:personal?.id??null,recording:null,date:null,month:null,query:'',invalid:null},true)
+      if(personal)await controller.workspaces.select(personal.id)
+    }
+  }
+  const leaveManagement = async () => {
+    navigation.navigate({...navigation.getSnapshot(),view:'overview',workspace:null,recording:null,date:null,month:null,query:'',invalid:null},true)
+    await controller.workspaces.reload()
+    const current=controller.session.getSnapshot()
+    if(current.status!=='signed_in'||session.status!=='signed_in'||current.user.id!==session.user.id)return
+    const personal=controller.workspaces.getSnapshot().list.items.find(w=>w.kind==='personal')
+    if(personal)await controller.workspaces.select(personal.id)
+  }
+  const joined = async (workspace:Workspace) => {
+    const pinned=session.status==='signed_in'?session.user.id:null
+    await controller.workspaces.reload()
+    const current=controller.session.getSnapshot()
+    if(!pinned||current.status!=='signed_in'||current.user.id!==pinned)return
+    await controller.workspaces.select(workspace.id)
+    navigation.navigate({...navigation.getSnapshot(),view:'overview',workspace:workspace.id,recording:null,date:null,month:null,query:'',invalid:null})
+  }
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
@@ -83,6 +149,7 @@ export function ApplicationShell() {
         </div>}
       </header>
       <ActiveRecording />
+      {!online&&<p className="connectivity-hint" role="status">This browser reports no connection. Local recording is available; server availability is checked separately.</p>}
       {session.status !== 'signed_in' ? <main id="main-content" className="session-main" tabIndex={-1}>
         {session.status === 'checking' ? <div className="session-card"><LoadingFeedback>{session.operation === 'logout' ? 'Signing out…' : 'Checking your session…'}</LoadingFeedback></div>
           : session.status === 'signed_out' ? <section className="session-card" aria-labelledby="sign-in-heading">
@@ -100,16 +167,19 @@ export function ApplicationShell() {
       </main> : <>
         {session.actionError && <div className="account-feedback"><ErrorNotice error={session.actionError} onRetry={stepUp} pending={stepUpPending} retryLabel="Retry identity confirmation" /></div>}
         <div className="workspace-layout">
-          <WorkspaceNavigation state={workspaces} store={controller.workspaces} onStepUp={stepUp} stepUpPending={stepUpPending} />
+          <WorkspaceNavigation state={workspaces} store={controller.workspaces} onStepUp={stepUp} stepUpPending={stepUpPending} route={route} navigation={navigation} theme={theme} preference={themeState.preference}/>
           <main id="main-content" className="workspace-content" tabIndex={-1}>
             {workspaces.notice && <p className="feedback success-notice" role="status">{workspaces.notice}</p>}
-            {workspaces.creation.view ? <CreateWorkspace state={workspaces.creation} store={controller.workspaces} onStepUp={stepUp} stepUpPending={stepUpPending} onCancel={() => { controller.workspaces.closeCreate(); document.getElementById('new-workspace')?.focus() }} />
-              : selection.status === 'ready' ? <>
-                <div className="content-heading workspace-heading"><div><h1 ref={heading} tabIndex={-1}>{selection.workspace.name}</h1><p className="muted">{selection.workspace.kind === 'personal' ? 'Personal workspace' : 'Business workspace'} <span aria-hidden="true">·</span> {selection.workspace.time_zone}</p></div><span className="role-badge">{selection.workspace.role}</span></div>
-                <RecorderPanel workspace={selection.workspace} onStepUp={stepUp} elevated={session.user.elevated}>
-                  <CapturePreview key={`${session.user.id}:${selection.workspace.id}`} onPhaseChange={onPreviewPhase} recordingStream={recording.stream} />
-                </RecorderPanel>
-              </> : selection.status === 'loading' ? <LoadingFeedback>Opening workspace…</LoadingFeedback>
+            {workspaces.creation.view ? <CreateWorkspace state={workspaces.creation} store={controller.workspaces} onStepUp={stepUp} stepUpPending={stepUpPending} onCancel={() => { controller.workspaces.closeCreate(); document.getElementById('workspace-select')?.focus() }} />
+              : route.invalid ? <section className="content-state"><h1 ref={heading} tabIndex={-1}>Page unavailable</h1><p>{route.invalid}</p><button type="button" onClick={()=>navigation.navigate({...route,view:'overview',workspace:null,recording:null,date:null,month:null,query:'',invalid:null})}>Open overview</button></section>
+              : route.view==='join'?<JoinWorkspace key={session.user.id} onAccepted={joined} onExpired={expire} onCancel={()=>{navigation.navigate({...route,view:'overview'});setTimeout(()=>document.getElementById('workspace-select')?.focus(),0)}}/>
+              : selection.status === 'ready'&&(!route.workspace||route.workspace===selection.workspace.id) ? <>
+                {!route.recording&&<div className="content-heading workspace-heading"><div><h1 ref={heading} tabIndex={-1}>{route.view.charAt(0).toUpperCase()+route.view.slice(1)}</h1><p className="muted">{selection.workspace.name} · {selection.workspace.kind==='personal'?'Personal workspace':'Business workspace'} · {selection.workspace.time_zone}</p></div><span className="role-badge">{selection.workspace.role}</span></div>}
+                {(route.view!=='overview'||route.recording)&&recording.error&&<p className="field-error" role="alert">{recording.error}</p>}
+                {route.view==='people'||route.view==='settings'?<ManagementView key={session.user.id+':'+selection.workspace.id+':'+selection.workspace.role+':'+route.view} user={session.user} workspace={selection.workspace} view={route.view} onExpired={expire} onStepUp={stepUp} onChanged={refreshManagement} onGone={leaveManagement} theme={theme} preference={themeState.preference}/>:<RecordingHistory key={session.user.id+':'+selection.workspace.id} accountId={session.user.id} workspace={selection.workspace} route={route} navigation={navigation} onExpired={expire}>
+                  {route.view==='overview'&&<RecorderPanel workspace={selection.workspace} onStepUp={stepUp} elevated={session.user.elevated}><CapturePreview key={session.user.id+':'+selection.workspace.id} onPhaseChange={onPreviewPhase} recordingStream={recording.stream}/></RecorderPanel>}
+                </RecordingHistory>}
+              </> : selection.status === 'ready'||selection.status === 'loading' ? <LoadingFeedback>Opening workspace…</LoadingFeedback>
                 : selection.status === 'error' ? <section className="content-state"><h1 ref={heading} tabIndex={-1}>{selection.error.status === 403 ? 'Workspace access denied' : selection.error.status === 404 ? 'Workspace unavailable' : 'Couldn’t open workspace'}</h1><ErrorNotice error={selection.error} onRetry={() => void controller.workspaces.select(selection.id)} onStepUp={stepUp} pending={stepUpPending} /><p className="muted">Choose another workspace or refresh your workspace list.</p></section>
                   : workspaces.list.status === 'loading' || workspaces.list.status === 'idle' ? <LoadingFeedback>Getting your workspaces ready…</LoadingFeedback>
                     : workspaces.list.status === 'error' ? <section className="content-state"><h1>Workspaces could not be loaded</h1><p className="muted">Use the retry control in Workspaces to try again.</p></section>

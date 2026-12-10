@@ -1,3 +1,4 @@
+import {openLatest,chooseWorkspace} from './support/ui-navigation.mjs'
 import {verifyPlayback} from './support/playback.mjs'
 import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
 import assert from 'node:assert/strict'
@@ -38,7 +39,7 @@ page.on('console',m=>{if(m.type()==='error')result.errors.push(m.text())})
 page.on('response',r=>{const u=new URL(r.url());result.network.push({method:r.request().method(),path:u.pathname,status:r.status()})})
 try{
  await page.goto(origin)
- await page.getByRole('heading',{name:'Record a timelapse'}).waitFor()
+ await page.getByRole('heading',{name:'Start a session'}).waitFor()
  await page.getByLabel('Mode',{exact:true}).selectOption('both')
  await page.getByRole('button',{name:'Start recording',exact:true}).click()
  await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
@@ -47,10 +48,15 @@ try{
  await page.getByRole('button',{name:'Pause',exact:true}).click()
  await page.waitForTimeout(500)
  await page.getByRole('button',{name:'Resume',exact:true}).click()
- await page.getByRole('button',{name:/Another workspace fixture/}).click()
- await page.getByRole('heading',{level:1,name:other.name}).waitFor()
+ await chooseWorkspace(page,other.name)
+ await page.getByRole('heading',{level:1,name:'Overview',exact:true}).waitFor()
  assert.match(await page.getByLabel('Current recording').innerText(),/Personal recording fixture/)
- result.groups.push('pause/resume and workspace navigation preserve pinned capture')
+ for(const view of ['People','Settings','Overview']){
+  await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:view,exact:true}).click()
+  await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
+  assert.equal(await page.getByRole('button',{name:'Stop',exact:true}).isEnabled(),true)
+ }
+ result.groups.push('pause/resume and workspace, People and Settings navigation preserve pinned capture')
  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
  await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
  result.groups.push('focus session revalidation preserves capture')
@@ -58,9 +64,10 @@ try{
  const status=await page.getByLabel('Current recording').innerText();result.metrics.captureStatus=status
  const stopped=Date.now()
  await page.getByRole('button',{name:'Stop',exact:true}).click()
+ await openLatest(page,{workspace:personal.name})
  await page.getByRole('button',{name:'Play local Fast',exact:true}).waitFor({timeout:150000})
  result.metrics.stopAndEncodeMs=Date.now()-stopped
- result.metrics.outputs=await page.locator('.recording-output > p:first-child').allTextContents()
+ result.metrics.outputs=await page.locator('.recording-output > p').allTextContents()
  await page.getByRole('button',{name:'Play local Fast',exact:true}).click()
  const video=page.getByLabel('Locally decrypted timelapse')
  await video.waitFor()
