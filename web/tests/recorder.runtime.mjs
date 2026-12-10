@@ -1,9 +1,11 @@
+import {verifyPlayback} from './support/playback.mjs'
+import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 import {writeFile} from 'node:fs/promises'
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE)
-const browser=await chromium.launch({executablePath:process.env.SCREEN_TRACK_CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true})
-const origin='http://127.0.0.1:4173',result={controlledStream:true,controlledActiveClock:true,realFFmpeg:true,externalBlocked:true,cases:[],errors:[],external:[]}
+const browser=await ownBrowser(chromium.launch({executablePath:browserExecutable,headless:true}))
+const result={controlledStream:true,controlledActiveClock:true,realFFmpeg:true,externalBlocked:true,cases:[],errors:[],external:[]}
 async function runCase({mode,width,height,quality='standard',count,portrait=false,noise=false}){
  const context=await browser.newContext({viewport:{width:1366,height:768}}),page=await context.newPage();page.setDefaultTimeout(30000)
  const user={id:'11111111-1111-4111-8111-111111111111',email:'runtime@example.test',display_name:'Runtime fixture',elevated:false}
@@ -76,7 +78,9 @@ async function runCase({mode,width,height,quality='standard',count,portrait=fals
    const video=page.getByLabel('Locally decrypted timelapse')
    await video.waitFor()
    await video.evaluate(v=>new Promise((resolve,reject)=>{if(v.readyState>=1)return resolve();v.onloadedmetadata=()=>resolve();v.onerror=()=>reject(Error('Encoded output playback failed'))}))
+   const playback=await verifyPlayback(video)
    data.outputs[kind]=await video.evaluate(async v=>({duration:v.duration,width:v.videoWidth,height:v.videoHeight,bytes:Number((await fetch(v.currentSrc)).headers.get('content-length'))}))
+   data.outputs[kind].playback=playback
    await page.getByRole('button',{name:'Close playback',exact:true}).click()
   }
   data.worker=await page.evaluate(()=>({streams:window.__streams,execs:window.__ops.filter(o=>o.type==='EXEC').length,execMS:window.__ops.filter(o=>o.type==='EXEC').reduce((n,o)=>n+o.ms,0),loadMS:window.__ops.filter(o=>o.type==='LOAD').reduce((n,o)=>n+o.ms,0),maxFrameBatchBytes:window.__maxFrameBatch,maxWriteBytes:window.__maxWrite}))
@@ -93,5 +97,5 @@ try{
  await runCase({mode:'fast',width:1920,height:1080,quality:'high',count:10,noise:true})
  await runCase({mode:'screenshots',width:800,height:1200,count:3,portrait:true})
  assert.deepEqual(result.errors,[]);assert.deepEqual(result.external,[]);result.completed=true
-}finally{await writeFile(new URL('../../tmp/recorder/runtime-limits.json',import.meta.url),JSON.stringify(result,null,2));await browser.close()}
+}finally{await writeFile(evidenceURL('runtime-limits.json'),JSON.stringify(result,null,2));await browser.close()}
 console.log(JSON.stringify(result))

@@ -6,7 +6,7 @@ import type { Bytes, Kind } from './crypto.ts'
 export type EnginePorts={
  repo:{write:(r:LocalRecording,d:Destination,k:Kind,b:Bytes,p:ObjectRef['purpose'],meta?:Record<string,unknown>)=>Promise<ObjectRef>;save:(r:LocalRecording,d:Destination)=>Promise<void>;read:(r:LocalRecording,d:Destination,f:ObjectRef)=>Promise<Bytes>};
  encoder:{batch:(k:Kind,b:Bytes[],w:number,h:number)=>Promise<Bytes>;concat:(p:Bytes[])=>Promise<Bytes>;close:()=>void};
- frame:()=>Promise<{bytes:Bytes;width:number;height:number}>;now?:()=>number;wall?:()=>number;stopSource:()=>void;changed?:()=>void;
+ frame:()=>Promise<{bytes:Bytes;width:number;height:number}>;now?:()=>number;encodingNow?:()=>number;wall?:()=>number;stopSource:()=>void;changed?:()=>void;
 }
 export class RecorderEngine{
  readonly record:LocalRecording
@@ -32,6 +32,8 @@ export class RecorderEngine{
  private changed(){this.ports.changed?.()}
  async checkpoint(){this.record.activeMs=Math.floor(this.active());this.record.lastWall=(this.ports.wall??Date.now)();await this.ports.repo.save(this.record,this.destination)}
  tick():Promise<void>{
+  // Every timer observation proves liveness, even while the previous sample encodes.
+  this.ports.now?.()
   if(this.pending)return this.pending
   if(this.record.phase!=='capturing'||this.ended!==null)return Promise.resolve()
   this.pending=this.sample().finally(()=>{this.pending=null});return this.pending
@@ -70,7 +72,7 @@ export class RecorderEngine{
  private async encode(kind:Kind){
   const r=this.record,refs=r.pending[kind].slice(0,LIMITS.batch),frames:Bytes[]=[]
   if(!refs.length)return
-  const start=(this.ports.now??performance.now.bind(performance))()
+  const start=(this.ports.encodingNow??performance.now.bind(performance))()
   try{
    let inputBytes=0
    for(const ref of refs){
@@ -87,7 +89,7 @@ export class RecorderEngine{
     try{await this.ports.repo.save(r,this.destination)}catch(error){r.parts[kind].pop();r.pending[kind].unshift(...refs);r.bytes-=part.bytes;throw error}
     if(r.phase==='capturing'&&this.atOutputBudget()){this.pause();r.error='The local video size limit is approaching. Stop to finish; committed encrypted samples are retained.';await this.ports.repo.save(r,this.destination)}
    }finally{out.fill(0)}
-  }finally{for(const b of frames)b.fill(0);r.encodingMs+=Math.max(0,(this.ports.now??performance.now.bind(performance))()-start)}
+  }finally{for(const b of frames)b.fill(0);r.encodingMs+=Math.max(0,(this.ports.encodingNow??performance.now.bind(performance))()-start)}
  }
  cancel(){if(this.ended===null)return;this.cancelled=true;this.record.error='Processing cancelled. Committed encrypted samples and completed artifacts are retained.';this.ports.encoder.close();this.changed()}
  stop(keepSource=false):Promise<void>{

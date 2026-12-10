@@ -37,6 +37,25 @@ test('lost chunk acknowledgement retries identical persisted operation rather th
  await api.uploadFinal(r,'fast',file,fake,async()=>{})
  assert.equal(attempts,2);assert.equal(offset,2);assert.equal(output.state,'received')
 })
+test('ciphertext body wait has a deadline and cancels a stalled reader',async()=>{
+ let cancelled=false
+ const response=new Response(new ReadableStream({cancel(){cancelled=true}}))
+ const pending=api.readCiphertext(response,1024,{timeoutMs:20})
+ let timer
+ try{await assert.rejects(Promise.race([pending,new Promise((resolve,reject)=>{timer=setTimeout(()=>reject(Error('Missing ciphertext deadline')),150)})]),/timed out/i);assert.equal(cancelled,true)}
+ finally{clearTimeout(timer);await response.body?.cancel().catch(()=>{})}
+})
+
+test('ciphertext body wait is cancelled with its playback context',async()=>{
+ let cancelled=false
+ const controller=new AbortController(),response=new Response(new ReadableStream({cancel(){cancelled=true}}))
+ const pending=api.readCiphertext(response,1024,{signal:controller.signal,timeoutMs:100})
+ controller.abort()
+ let timer
+ try{await assert.rejects(Promise.race([pending,new Promise((resolve,reject)=>{timer=setTimeout(()=>reject(Error('Missing playback cancellation')),150)})]),{name:'AbortError'});assert.equal(cancelled,true)}
+ finally{clearTimeout(timer);await response.body?.cancel().catch(()=>{})}
+})
+
 test('retired upload generation fails closed and retains local artifact',async()=>{
  const output={file:{id:'retained-local-artifact'},state:'saved',chunkRequests:{},completeId:crypto.randomUUID(),uploadId:crypto.randomUUID(),chunkBytes:2}
  const r={id:crypto.randomUUID(),workspaceId:crypto.randomUUID(),accountId:crypto.randomUUID(),admitted:true,business:true,finals:{fast:output}}

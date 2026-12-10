@@ -1,11 +1,13 @@
+import {verifyPlayback} from './support/playback.mjs'
+import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 import {fileURLToPath} from 'node:url'
 import {writeFile,mkdir} from 'node:fs/promises'
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE)
-const origin='http://127.0.0.1:4173',out=new URL('../../tmp/recorder/',import.meta.url)
+const out=evidenceURL()
 await mkdir(out,{recursive:true})
-const browser=await chromium.launch({executablePath:process.env.SCREEN_TRACK_CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:process.env.RECORDER_HEADLESS==='1'})
+const browser=await ownBrowser(chromium.launch({executablePath:browserExecutable,headless:process.env.RECORDER_HEADLESS==='1'}))
 const context=await browser.newContext({viewport:null})
 const result={fixture:true,groups:[],errors:[],network:[],blockedExternal:[],metrics:{},measurements:{}}
 const user={id:'11111111-1111-4111-8111-111111111111',email:'recorder@example.test',display_name:'Recorder runtime fixture',elevated:true}
@@ -63,10 +65,12 @@ try{
  const video=page.getByLabel('Locally decrypted timelapse')
  await video.waitFor()
  await video.evaluate(v=>new Promise((resolve,reject)=>{if(v.readyState>=1)return resolve();v.onloadedmetadata=()=>resolve();v.onerror=()=>reject(Error('Playback failed'))}))
+ result.metrics.fastPlayback=await verifyPlayback(video)
  result.metrics.fast=await video.evaluate(v=>({duration:v.duration,width:v.videoWidth,height:v.videoHeight}))
  await page.getByRole('button',{name:'Close playback',exact:true}).click()
  await page.getByRole('button',{name:'Play local Screenshots',exact:true}).click()
  await video.evaluate(v=>new Promise((resolve,reject)=>{if(v.readyState>=1)return resolve();v.onloadedmetadata=()=>resolve();v.onerror=()=>reject(Error('Playback failed'))}))
+ result.metrics.screenshotsPlayback=await verifyPlayback(video)
  result.metrics.screenshots=await video.evaluate(v=>({duration:v.duration,width:v.videoWidth,height:v.videoHeight}))
  assert.equal(result.metrics.fast.width,640);assert.equal(result.metrics.fast.height,360)
  const fastCount=Number(result.metrics.outputs[0].match(/(\d+) samples/)[1]), screenshotCount=Number(result.metrics.outputs[1].match(/(\d+) samples/)[1])

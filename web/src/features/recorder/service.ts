@@ -13,9 +13,9 @@ import type {SessionState} from '../session/session.ts'
 import type {Workspace} from '../../lib/api.ts'
 import {requestDisplayCapture,stopDisplayCapture,captureErrorMessage} from '../../lib/displayCapture.ts'
 type Entry={record:LocalRecording;destination:Destination}
-type State={accountId:string|null;active:LocalRecording|null;stream:MediaStream|null;records:Entry[];destination:Destination;choosing:boolean;preparing:boolean;busy:boolean;enrolled:boolean;canCancel:boolean;error:string|null;playback:{url:string;label:string}|null}
+type State={accountId:string|null;active:LocalRecording|null;stream:MediaStream|null;records:Entry[];destination:Destination;choosing:boolean;preparing:boolean;busy:boolean;enrolled:boolean;canCancel:boolean;error:string|null;playbackLoading:boolean;playback:{url:string;label:string}|null}
 export class RecorderService{
- private state:State={accountId:null,active:null,stream:null,records:[],destination:{label:'Browser-private storage (this profile)',directory:null},choosing:false,preparing:false,busy:false,enrolled:false,canCancel:false,error:null,playback:null}
+ private state:State={accountId:null,active:null,stream:null,records:[],destination:{label:'Browser-private storage (this profile)',directory:null},choosing:false,preparing:false,busy:false,enrolled:false,canCancel:false,error:null,playbackLoading:false,playback:null}
  private listeners=new Set<()=>void>()
  private expirationListeners=new Set<()=>void>()
  private engine:RecorderEngine|null=null
@@ -25,7 +25,9 @@ export class RecorderService{
  private video:HTMLVideoElement|null=null
  private timer:ReturnType<typeof setInterval>|undefined
  private requests=new AbortController()
+ private playbackRequest:AbortController|null=null
  private identityVersion=0
+ private controlVersion=0
  private connected=false
  private renewing=false
  private splitting=false
@@ -38,13 +40,12 @@ export class RecorderService{
  subscribe=(listener:()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener)}}
  getSnapshot=()=>this.state
  onExpired=(listener:()=>void)=>{this.expirationListeners.add(listener);return()=>{this.expirationListeners.delete(listener)}}
- private api(signal=this.requests.signal){
-  return mediaTransport(signal,()=>{
-   if(signal.aborted)return
-   if(this.expirationListeners.size)this.expirationListeners.forEach(listener=>listener())
-   else this.observeSession({status:'signed_out',reason:'expired'})
-  })
+ private expired(signal:AbortSignal){
+  if(signal.aborted)return
+  if(this.expirationListeners.size)this.expirationListeners.forEach(listener=>listener())
+  else this.observeSession({status:'signed_out',reason:'expired'})
  }
+ private api(signal=this.requests.signal){return mediaTransport(signal,()=>this.expired(signal))}
  private publish(update:Partial<State>={}){
   const active=update.active!==undefined?update.active:this.engine?.record??this.processing?.record??this.state.active
   this.state={...this.state,...update,active:active?.accountId===this.state.accountId?{...active}:null}
@@ -224,7 +225,7 @@ export class RecorderService{
   void this.engine.tick()
  }
  private makeEngine(r:LocalRecording,destination:Destination,keepEncoder=false){
-  return new RecorderEngine(r,destination,{repo:localRepository,encoder:{batch:(...args)=>this.encoder.batch(...args),concat:parts=>this.encoder.concat(parts),close:()=>{if(!keepEncoder&&!this.splitting)this.encoder.close()}},now:activityTime(),frame:()=>this.frame(r),stopSource:()=>this.stopSource(),changed:()=>this.publish()})
+  return new RecorderEngine(r,destination,{repo:localRepository,encoder:{batch:(...args)=>this.encoder.batch(...args),concat:parts=>this.encoder.concat(parts),close:()=>{if(!keepEncoder&&!this.splitting)this.encoder.close()}},now:activityTime(),encodingNow:()=>performance.now(),frame:()=>this.frame(r),stopSource:()=>this.stopSource(),changed:()=>this.publish()})
  }
  private async frame(r:LocalRecording){
   const v=this.video
@@ -257,12 +258,29 @@ export class RecorderService{
   }
  }
  async pauseResume(){
-  const engine=this.engine;if(!engine)return
-  try{await localRepository.permission(engine.destination,true);if(engine.record.phase==='capturing')engine.pause();else engine.resume();await engine.checkpoint()}catch(error){this.fail(error)}
+  const engine=this.engine;if(!engine||!['capturing','paused'].includes(engine.record.phase))return
+  const version=++this.controlVersion
+  // Pause the clock synchronously; a failed checkpoint must never restart it.
+  const pausing=engine.record.phase==='capturing'
+  if(pausing)engine.pause()
+  try{
+   if(!pausing){
+    await localRepository.permission(engine.destination,true)
+    await engine.checkpoint()
+    if(this.engine!==engine||version!==this.controlVersion||engine.record.phase!=='paused')return
+    engine.resume()
+   }
+   await engine.checkpoint()
+  }catch(error){
+   if(this.engine!==engine||version!==this.controlVersion)return
+   engine.pause();engine.record.error='Capture is paused. The checkpoint was not saved: '+(error instanceof Error?error.message:'restore local storage before resuming.')
+   this.fail(error)
+  }
  }
  cancelProcessing(){if(this.state.canCancel)(this.engine??this.processing)?.cancel()}
  async stop(){
   const engine=this.engine;if(!engine||this.splitting)return
+  ++this.controlVersion;this.closePlayback()
   clearInterval(this.timer);this.publish({busy:true,canCancel:true})
   try{await engine.stop();await this.finishServer(engine.record,engine.destination)}
   catch(error){engine.record.phase='attention';engine.record.error=error instanceof Error?error.message:'Finalization failed.';this.fail(error)}
@@ -338,28 +356,39 @@ export class RecorderService{
  async playback(entry:Entry,kind:Kind,server=false){
   const account=this.state.accountId,version=this.identityVersion
   if(entry.record.accountId!==account||this.state.busy)return
-  this.closePlayback();this.publish({busy:true,error:null})
+  this.closePlayback()
+  const controller=new AbortController(),sessionSignal=this.requests.signal
+  const abort=()=>controller.abort(sessionSignal.reason)
+  sessionSignal.addEventListener('abort',abort,{once:true});this.playbackRequest=controller
+  const timeout=setTimeout(()=>controller.abort(new DOMException('Playback preparation timed out. Your local recording is retained.','TimeoutError')),60000)
+  this.publish({playbackLoading:true,error:null})
   let bytes:Bytes|undefined
   try{
    if(server){
-    const path=basePath(entry.record)+'/media/'+kind,transport=this.api(this.requests.signal)
+    const path=basePath(entry.record)+'/media/'+kind,transport=this.api(controller.signal)
     const result=await transport.request<ServerEncryption>(path+'/encryption')
     if(result.verification!=='ciphertext_signature'||result.state!=='ready')throw Error('Server ciphertext is not available.')
     const keys=await localRepository.identity(account!)
     if(result.public_key.x!==keys.publicKey.x)throw Error('This browser has not trusted the server-provided signing key.')
-    const response=await fetch(path,{credentials:'same-origin',cache:'no-store',signal:this.requests.signal})
-    const cipher=await readCiphertext(response)
+    const response=await fetch(path,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal})
+    if(response.status===401)this.expired(controller.signal)
+    const cipher=await readCiphertext(response,undefined,{signal:controller.signal})
     const opened=await openArtifact(result.encryption,cipher,keys,{account_id:account!,workspace_id:entry.record.workspaceId,recording_id:entry.record.id,artifact:kind,artifact_id:entry.record.finals[kind]!.file.id})
     try{if(JSON.parse(new TextDecoder().decode(opened.metadata)).purpose!=='final')throw Error('The encrypted object is not a final recording.');bytes=opened.bytes}catch(error){opened.bytes.fill(0);throw error}finally{opened.metadata.fill(0)}
    }else{
     const output=entry.record.finals[kind];if(!output)throw Error('This artifact has not finished encoding.')
     bytes=await localRepository.read(entry.record,entry.destination,output.file)
    }
-   if(version!==this.identityVersion)return
+   if(version!==this.identityVersion||controller.signal.aborted||this.playbackRequest!==controller)return
    this.publish({playback:{url:URL.createObjectURL(new Blob([bytes],{type:'video/mp4'})),label:kind+' · '+entry.record.workspaceName}})
-  }catch(error){if(version===this.identityVersion)this.fail(error)}finally{bytes?.fill(0);if(version===this.identityVersion)this.publish({busy:false})}
+  }catch(error){
+   if(version===this.identityVersion&&this.playbackRequest===controller&&(!controller.signal.aborted||controller.signal.reason?.name==='TimeoutError'))this.publish({error:controller.signal.reason?.name==='TimeoutError'?controller.signal.reason.message:error instanceof Error?error.message:'Playback failed. The encrypted recording is retained.'})
+  }finally{
+   clearTimeout(timeout);sessionSignal.removeEventListener('abort',abort);bytes?.fill(0)
+   if(this.playbackRequest===controller){this.playbackRequest=null;this.publish({playbackLoading:false})}
+  }
  }
- closePlayback(){if(this.state.playback)URL.revokeObjectURL(this.state.playback.url);this.state.playback=null;this.publish({playback:null})}
+ closePlayback(){this.playbackRequest?.abort();this.playbackRequest=null;if(this.state.playback)URL.revokeObjectURL(this.state.playback.url);this.state.playback=null;this.publish({playback:null,playbackLoading:false})}
  async importRecovery(blob:Blob){
   const account=this.state.accountId;if(!account)return
   try{await localRepository.importPackage(blob,account,this.state.destination);await this.reload()}catch(error){this.fail(error)}

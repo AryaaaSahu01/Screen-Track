@@ -1,15 +1,16 @@
+import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 import {mkdir,writeFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE)
-const profile=fileURLToPath(new URL('../../tmp/recorder/profiles/restart-'+crypto.randomUUID()+'/',import.meta.url))
+const profile=fileURLToPath(evidenceURL('profiles/restart-'+crypto.randomUUID()))
 await mkdir(profile,{recursive:true})
 const result={controlledIdentity:true,controlledSource:true,realBrowserRestart:true,groups:[],errors:[]}
-const origin='http://127.0.0.1:4173',user={id:'11111111-1111-4111-8111-111111111111',email:'restart@example.test',display_name:'Restart fixture',elevated:false}
+const user={id:'11111111-1111-4111-8111-111111111111',email:'restart@example.test',display_name:'Restart fixture',elevated:false}
 const workspace={id:'22222222-2222-4222-8222-222222222222',owner_id:user.id,kind:'personal',name:'Persistent personal fixture',role:'owner',time_zone:'UTC',created_at:new Date().toISOString()}
 async function launch(){
- const context=await chromium.launchPersistentContext(profile,{executablePath:process.env.SCREEN_TRACK_CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,viewport:null})
+ const context=await ownBrowser(chromium.launchPersistentContext(profile,{executablePath:browserExecutable,headless:true,viewport:null}))
  await context.route('**/api/v1/**',r=>{const path=new URL(r.request().url()).pathname;return r.fulfill({json:path==='/api/v1/me'?user:path==='/api/v1/me/signing-keys'?{items:[]}:path==='/api/v1/workspaces'?{items:[workspace]}:workspace})})
  await context.addInitScript(()=>{window.__screenGrants=0;Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{window.__screenGrants++;const c=document.createElement('canvas');c.width=640;c.height=360;c.getContext('2d').fillRect(0,0,640,360);return c.captureStream(5)}})})
  const page=await context.newPage();page.setDefaultTimeout(20000);page.on('pageerror',e=>result.errors.push(e.message));page.on('dialog',d=>d.accept())
@@ -47,5 +48,5 @@ try{
  assert.deepEqual(result.keyPersistence,{signingNonextractable:true,wrappingNonextractable:true})
  result.groups.push('closed Chromium process reopens the same isolated profile, authenticates encrypted journal with persisted CryptoKeys, requires new source permission, resumes without closed time and plays decrypted final')
  assert.deepEqual(result.errors,[]);result.completed=true
-}finally{await current?.context.close();await writeFile(new URL('../../tmp/recorder/persistent-recovery.json',import.meta.url),JSON.stringify(result,null,2))}
+}finally{await current?.context.close();await writeFile(evidenceURL('persistent-recovery.json'),JSON.stringify(result,null,2))}
 console.log(JSON.stringify(result))

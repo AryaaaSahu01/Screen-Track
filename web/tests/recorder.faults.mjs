@@ -1,9 +1,10 @@
+import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 import {writeFile} from 'node:fs/promises'
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE)
-const browser=await chromium.launch({executablePath:process.env.SCREEN_TRACK_CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true})
-const origin='http://127.0.0.1:4173',result={controlled:true,groups:[],pageErrors:[],expectedHTTP:[],unexpectedConsole:[]}
+const browser=await ownBrowser(chromium.launch({executablePath:browserExecutable,headless:true}))
+const result={controlled:true,groups:[],pageErrors:[],expectedHTTP:[],unexpectedConsole:[]}
 const baseUser={id:'11111111-1111-4111-8111-111111111111',email:'fault@example.test',display_name:'Fault fixture',elevated:false}
 async function fixture({folder=false,badWasm=0,encoderFailures=0,holdCore=false,holdFolder=false}={}){
  const context=await browser.newContext({viewport:{width:1366,height:768}})
@@ -163,5 +164,5 @@ try{
  }finally{await f.context.close()}
  assert.deepEqual(result.pageErrors,[])
  assert.deepEqual(result.unexpectedConsole,[])
-}finally{await writeFile(new URL('../../tmp/recorder/faults.json',import.meta.url),JSON.stringify(result,null,2));await browser.close()}
+}finally{await writeFile(evidenceURL('faults.json'),JSON.stringify(result,null,2));await browser.close()}
 console.log(JSON.stringify(result))

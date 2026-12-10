@@ -2,13 +2,18 @@ import {ApiError} from '../../lib/api.ts'
 import {b64,unb64,utf8,concat,u64,unhex,digest,signerId} from './crypto.ts'
 import type {Bytes,Descriptor,Identity,Kind,Sealed} from './crypto.ts'
 import type {LocalRecording} from './types.ts'
-async function readBounded(response:Response,limit:number):Promise<Bytes>{
+async function readBounded(response:Response,limit:number,signal?:AbortSignal):Promise<Bytes>{
  if(Number(response.headers.get('Content-Length'))>limit||!response.body)throw new ApiError('invalid_response','The service response is unavailable or exceeds its size limit.')
  const reader=response.body.getReader(),parts:Bytes[]=[];let total=0
+ let interrupted:(reason:unknown)=>void=()=>{}
+ const cancelled=new Promise<never>((_resolve,reject)=>{interrupted=reject})
+ const abort=()=>{interrupted(signal?.reason??new DOMException('Cancelled','AbortError'));void reader.cancel().catch(()=>{})}
+ signal?.addEventListener('abort',abort,{once:true})
+ if(signal?.aborted)abort()
  try{
-  for(;;){const chunk=await reader.read();if(chunk.done)break;total+=chunk.value.length;if(total>limit)throw new ApiError('invalid_response','The service response exceeds its size limit.');parts.push(new Uint8Array(chunk.value))}
+  for(;;){const chunk=await Promise.race([reader.read(),cancelled]);if(chunk.done)break;total+=chunk.value.length;if(total>limit)throw new ApiError('invalid_response','The service response exceeds its size limit.');parts.push(new Uint8Array(chunk.value))}
   const result=new Uint8Array(total);let offset=0;for(const p of parts){result.set(p,offset);offset+=p.length}return result
- }finally{await reader.cancel().catch(()=>{});reader.releaseLock();for(const p of parts)p.fill(0)}
+ }finally{signal?.removeEventListener('abort',abort);void reader.cancel().catch(()=>{});reader.releaseLock();for(const p of parts)p.fill(0)}
 }
 async function readSmallJSON(response:Response):Promise<unknown>{
  try{return JSON.parse(new TextDecoder().decode(await readBounded(response,65536)))}
@@ -125,9 +130,14 @@ export async function uploadFinal(r:LocalRecording,kind:Kind,file:Sealed,api:Med
   output.state='waiting';output.error='The server has the bytes; availability is still pending. Retry status later.';await save()
  }catch(error){output.state=error instanceof ApiError&&[0,429,503,507].includes(error.status)?'waiting':'attention';output.error=error instanceof Error?error.message:'Upload failed. Your local file is retained.';await save();throw error}
 }
-export async function readCiphertext(response:Response,limit=128*1024*1024+4096):Promise<Bytes>{
+export async function readCiphertext(response:Response,limit=128*1024*1024+4096,options:{signal?:AbortSignal;timeoutMs?:number}={}):Promise<Bytes>{
  if(!response.ok)throw Error('The encrypted recording is unavailable.')
- return readBounded(response,limit)
+ const controller=new AbortController(),abort=()=>controller.abort(options.signal?.reason)
+ options.signal?.addEventListener('abort',abort,{once:true})
+ if(options.signal?.aborted)abort()
+ const timer=setTimeout(()=>controller.abort(new DOMException('Playback download timed out. Retry from your saved recording.','TimeoutError')),options.timeoutMs??60000)
+ try{return await readBounded(response,limit,controller.signal)}
+ finally{clearTimeout(timer);options.signal?.removeEventListener('abort',abort)}
 }
 
 export type ServerEncryption={encryption:Descriptor;public_key:JsonWebKey;verification:string;state:string}

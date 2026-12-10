@@ -1,11 +1,13 @@
+import {verifyPlayback} from './support/playback.mjs'
+import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 import {writeFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE)
-const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:false})
+const browser=await ownBrowser(chromium.launch({executablePath:browserExecutable,headless:process.env.RECORDER_HEADLESS==='1'}))
 const context=await browser.newContext({viewport:null})
-const origin='http://127.0.0.1:4174',out=new URL('../../tmp/recorder/',import.meta.url)
+const out=evidenceURL()
 const result={controlledSignedIssuer:true,realAPI:true,realRiver:true,controlledScreen:true,network:[],expectedHTTP:[],errors:[],groups:[],metrics:{}}
 const page=await context.newPage();page.setDefaultTimeout(15000)
 page.on('pageerror',e=>result.errors.push(e.message))
@@ -59,6 +61,7 @@ try{
  const video=page.getByLabel('Locally decrypted timelapse')
  await video.waitFor()
  await video.evaluate(v=>new Promise((resolve,reject)=>{if(v.readyState>=1)return resolve();v.onloadedmetadata=()=>resolve();v.onerror=()=>reject(Error('Server playback failed'))}))
+ result.playback=await verifyPlayback(video)
  result.metrics=await video.evaluate(v=>({duration:v.duration,width:v.videoWidth,height:v.videoHeight}))
  result.groups.push('authenticated ciphertext delivery and successful client-decrypted server playback')
  assert.ok(result.metrics.duration>0)
@@ -72,6 +75,30 @@ try{
  await page.getByRole('button',{name:'Enable encrypted uploads',exact:true}).waitFor({state:'detached'})
  assert.equal(await page.getByRole('button',{name:'Enable encrypted uploads',exact:true}).count(),0,'enrolled device must restore trust without requesting new MFA enrollment')
  result.groups.push('enrolled device restored after reload without silent replacement or redundant MFA enrollment')
+ await page.evaluate(()=>{window.__skipAck=true})
+ // Stalled playback uses production service/UI against a real previously uploaded copy.
+ await page.getByRole('button',{name:'Start recording',exact:true}).click()
+ await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
+ let releasePlayback,playbackRequested
+ const playbackGate=new Promise(resolve=>{releasePlayback=resolve}),requested=new Promise(resolve=>{playbackRequested=resolve})
+ const intercept=async route=>{playbackRequested();await playbackGate;await route.continue().catch(()=>{})}
+ await page.route('**/media/*/encryption',intercept)
+ try{
+  await page.getByRole('button',{name:'Play server copy',exact:true}).first().click();await requested
+  await page.getByRole('button',{name:'Cancel playback',exact:true}).waitFor()
+  assert.equal(await page.getByRole('button',{name:'Pause',exact:true}).isEnabled(),true)
+  assert.equal(await page.getByRole('button',{name:'Stop',exact:true}).isEnabled(),true)
+  await page.getByRole('button',{name:'Pause',exact:true}).click()
+  await page.getByRole('button',{name:'Resume',exact:true}).waitFor()
+  const stoppedAt=Date.now()
+  await page.getByRole('button',{name:'Stop',exact:true}).click()
+  assert.ok(await page.evaluate(()=>window.__activeSource.getTracks().every(t=>t.readyState==='ended')))
+  result.metrics.stalledPlaybackStopMS=Date.now()-stoppedAt
+  await page.getByRole('button',{name:'Cancel playback',exact:true}).waitFor({state:'detached'})
+ }finally{releasePlayback();await page.unroute('**/media/*/encryption',intercept)}
+ await page.getByRole('button',{name:'Start recording',exact:true}).waitFor()
+ await page.getByRole('button',{name:'Start recording',exact:true}).waitFor({state:'visible'})
+ result.groups.push('rendered Pause/Stop remain usable during stalled real-server playback; Stop promptly ends capture and cancels playback')
  await page.evaluate(()=>{window.__skipAck=true})
  await page.getByRole('button',{name:'Start recording',exact:true}).click()
  await page.getByRole('button',{name:'Pause',exact:true}).waitFor();await page.waitForTimeout(1200)
