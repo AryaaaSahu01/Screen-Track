@@ -26,8 +26,11 @@ func (s *Server) deleteMedia(_ http.ResponseWriter, r *http.Request) (response, 
 		return response{}, err
 	}
 	err = s.mediaAuth(r, true, false, func(ctx context.Context, tx pgx.Tx, q *db.Queries, scope mediaScope) error {
-		if scope.workspace.Role != "owner" && scope.recording.AccountID != scope.actor.ID {
+		if scope.workspace.Role != "owner" {
 			return forbidden()
+		}
+		if err := needElevation(scope.actor); err != nil {
+			return err
 		}
 		fp := mediaFingerprint([]any{"delete", scope.workspace.ID, scope.recording.ID, kind})
 		prior, err := q.GetMediaRequest(ctx, request)

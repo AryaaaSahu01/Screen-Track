@@ -2,14 +2,17 @@ import { newIdentity, sealArtifact, openArtifact, pack, unpack, utf8 } from './c
 import type { Bytes, Identity, Kind, Sealed } from './crypto.ts'
 import type { Destination, LocalRecording, ObjectRef } from './types.ts'
 import { LIMITS } from './types.ts'
+import type {DeliveryState} from './delivery.ts'
 type Row={key:string;account:string;id:string;workspace:string;destination:Destination;blob:Blob}
 type Directory=FileSystemDirectoryHandle & {queryPermission:(o:{mode:'readwrite'})=>Promise<PermissionState>;requestPermission:(o:{mode:'readwrite'})=>Promise<PermissionState>}
 let opening:Promise<IDBDatabase>|undefined
 function database(){
  return opening??=new Promise<IDBDatabase>((resolve,reject)=>{
-  const request=indexedDB.open('screen-track-recorder-v1',1)
-  request.onupgradeneeded=()=>{for(const name of ['keys','records','files','settings'])request.result.createObjectStore(name)}
-  request.onsuccess=()=>resolve(request.result);request.onerror=()=>{opening=undefined;reject(Error('Local recovery storage could not be opened.'))}
+  const request=indexedDB.open('screen-track-recorder-v1',2)
+  let blocked=false
+  request.onblocked=()=>{blocked=true;opening=undefined;reject(Error('Close other Screen-Track tabs, then reload to upgrade local recovery storage. Your files are retained.'))}
+  request.onupgradeneeded=()=>{for(const name of ['keys','records','files','settings','delivery'])if(!request.result.objectStoreNames.contains(name))request.result.createObjectStore(name);const store=request.transaction!.objectStore('delivery');if(!store.indexNames.contains('pending'))store.createIndex('pending',['account','active'])}
+  request.onsuccess=()=>{if(blocked){request.result.close();return}request.result.onversionchange=()=>{request.result.close();opening=undefined};resolve(request.result)};request.onerror=()=>{opening=undefined;reject(Error('Local recovery storage could not be opened.'))}
  })
 }
 async function transaction<T>(store:string,mode:IDBTransactionMode,operation:(s:IDBObjectStore)=>IDBRequest<T>):Promise<T>{
@@ -26,6 +29,36 @@ const get=<T>(s:string,k:string)=>transaction<T|undefined>(s,'readonly',o=>o.get
 const put=(s:string,k:string,v:unknown)=>transaction(s,'readwrite',o=>o.put(v,k))
 const safeId=(s:string)=>{if(!/^[a-f0-9-]{36}$/.test(s))throw Error('Invalid local object identifier.');return s}
 export class LocalRepository{
+ async deliveries(account:string):Promise<DeliveryState[]>{
+  return transaction<DeliveryState[]>('delivery','readonly',o=>o.index('pending').getAll(IDBKeyRange.only([account,1]),128))
+ }
+ async updateDelivery(account:string,id:string,change:(state:DeliveryState)=>DeliveryState):Promise<DeliveryState>{
+  const db=await database(),key=account+':'+id
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction('delivery','readwrite',{durability:'strict'}),store=tx.objectStore('delivery'),request=store.get(key);let value:DeliveryState
+   request.onsuccess=()=>{try{
+    value=change(request.result??{account,id,outputs:{}});if(value.account!==account||value.id!==id)throw Error('Wrong delivery scope.')
+    value.active=value.finishRequested&&!value.serverFinalized||Object.values(value.outputs).some(work=>work?.queued&&work.progress.state!=='received')?1:0
+    if(value.active===1&&request.result?.active!==1){const count=store.index('pending').count(IDBKeyRange.only([account,1]));count.onsuccess=()=>{if(count.result>=128){tx.abort();reject(Error('The company upload queue has reached its 128-recording limit. Existing local files are retained.'))}else store.put(value,key)}}else store.put(value,key)
+   }catch(error){tx.abort();reject(error)}}
+   tx.oncomplete=()=>resolve(value);tx.onabort=()=>reject(tx.error??Error('The upload intent was not durably queued.'));tx.onerror=()=>{}
+  })
+ }
+ private async withDelivery(record:LocalRecording):Promise<LocalRecording>{
+  const state=await get<DeliveryState>('delivery',record.accountId+':'+record.id)
+  if(state){
+   if(state.admitted)record.admitted=true
+   if(state.serverFinalized)record.serverFinalized=true
+   if(state.admittedAt)record.admittedAt=state.admittedAt
+   if(state.error)record.error=state.error
+   for(const kind of ['fast','screenshots'] as const){const work=state.outputs[kind],output=record.finals[kind];if(work&&output&&output.file.id===work.fileId)record.finals[kind]={...output,...work.progress,file:output.file}}
+  }
+  return record
+ }
+ async entry(account:string,id:string):Promise<{record:LocalRecording;destination:Destination}|undefined>{
+  const row=await get<Row>('records',account+':'+id);if(!row||row.account!==account)return
+  return {record:await this.withDelivery(await this.decode(row.blob,account)),destination:row.destination}
+ }
  private identities=new Map<string,Promise<Identity>>()
  private writes=new Map<string,Promise<void>>()
  async identity(account:string):Promise<Identity>{
@@ -122,7 +155,7 @@ export class LocalRepository{
  }
  async list(account:string):Promise<{record:LocalRecording;destination:Destination}[]>{
   const rows=await transaction<Row[]>('records','readonly',o=>o.getAll()),result=[]
-  for(const row of rows.filter(row=>row.account===account)){const record=await this.decode(row.blob,account);result.push({record,destination:row.destination})}
+  for(const row of rows.filter(row=>row.account===account)){const record=await this.withDelivery(await this.decode(row.blob,account));result.push({record,destination:row.destination})}
   return result.sort((a,b)=>b.record.createdAt.localeCompare(a.record.createdAt))
  }
  async importPackage(blob:Blob,account:string,destination:Destination){

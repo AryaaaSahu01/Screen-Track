@@ -3,6 +3,8 @@ package media
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -79,7 +81,14 @@ func TestLifecycleCrashChild(t *testing.T) {
 		if err != nil {
 			t.Fatal("child app transaction")
 		}
-		if _, err = tx.Exec(ctx, "SELECT set_config('screen_track.actor',$1,true),set_config('screen_track.workspace',$2,true)", u.AccountID.String(), u.WorkspaceID.String()); err != nil {
+		hash, err := hex.DecodeString(os.Getenv("SCREEN_TRACK_CRASH_SESSION_HASH"))
+		if err != nil || len(hash) != 32 {
+			t.Fatal("child session fixture invalid")
+		}
+		if _, err = db.New(tx).BindSession(ctx, hash); err != nil {
+			t.Fatal("child bound owner session")
+		}
+		if _, err = tx.Exec(ctx, "SELECT set_config('screen_track.workspace',$1,true)", u.WorkspaceID.String()); err != nil {
 			t.Fatal("child local context")
 		}
 		if _, err = tx.Exec(ctx, "SELECT screen_track.lock_workspace($1)", u.WorkspaceID); err != nil {
@@ -161,6 +170,12 @@ func TestLifecycleCrashChild(t *testing.T) {
 
 func TestLifecycleProcessCrashes(t *testing.T) {
 	f := newLifecycleFixture(t)
+	// This post-authorization crash fixture needs an actual fresh owner session.
+	// HTTP/MFA denials are independently exercised by the company deletion tests.
+	hash := sha256.Sum256([]byte(NewID().String()))
+	if _, err := f.owner.Exec(t.Context(), "INSERT INTO screen_track.sessions(token_hash,account_id,expires_at,elevated_until) VALUES($1,$2,clock_timestamp()+interval '15 minutes',clock_timestamp()+interval '5 minutes')", hash[:], f.actor); err != nil {
+		t.Fatal("create crash phase owner session")
+	}
 	for _, phase := range []string{"chunk", "assembly", "enqueue_rollback", "enqueue_commit", "publish_rollback", "publish_commit", "delete_tombstone", "delete_unlink"} {
 		t.Run(phase, func(t *testing.T) {
 			state := "uploading"
@@ -183,7 +198,7 @@ func TestLifecycleProcessCrashes(t *testing.T) {
 				t.Fatal(err)
 			}
 			child := exec.CommandContext(t.Context(), executable, "-test.run=^TestLifecycleCrashChild$", "-test.v")
-			child.Env = append(os.Environ(), "SCREEN_TRACK_CRASH_PHASE="+phase, "SCREEN_TRACK_CRASH_CONFIG="+string(cfg), "SCREEN_TRACK_CRASH_ID="+u.ID.String())
+			child.Env = append(os.Environ(), "SCREEN_TRACK_CRASH_PHASE="+phase, "SCREEN_TRACK_CRASH_CONFIG="+string(cfg), "SCREEN_TRACK_CRASH_ID="+u.ID.String(), "SCREEN_TRACK_CRASH_SESSION_HASH="+hex.EncodeToString(hash[:]))
 			output, err := child.CombinedOutput()
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != 73 {

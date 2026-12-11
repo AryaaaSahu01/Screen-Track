@@ -3,6 +3,17 @@ import {test} from 'node:test'
 import {localRepository} from '../src/features/recorder/storage.ts'
 import {deferred,recorderFixture,recording} from './support/recorder-fixture.mjs'
 
+test('pending Upload folder work cannot publish another identity error after confirmed logout',async t=>{
+ const f=recorderFixture(),permission=deferred()
+ t.mock.method(localRepository,'permission',()=>permission.promise)
+ const pending=f.service.upload({record:f.record,destination:f.destination},'fast')
+ f.service.observeSession({status:'signed_out',reason:'logout'})
+ permission.reject(Error('Old account folder error'))
+ await pending
+ assert.equal(f.service.getSnapshot().accountId,null)
+ assert.equal(f.service.getSnapshot().error,null)
+})
+
 test('Pause is immediate while folder permission is delayed; permission is a Resume prerequisite',async t=>{
  const f=recorderFixture(),permission=deferred()
  const check=t.mock.method(localRepository,'permission',()=>permission.promise)

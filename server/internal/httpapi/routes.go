@@ -58,6 +58,7 @@ func (s *Server) routes() {
 	s.handle("GET "+workspace+"/recordings/{recording}", s.tenant(false, read, getRecording))
 	s.handle("PUT "+workspace+"/recordings/{recording}/capture", s.tenant(true, recordingChanges, s.acquireCapture))
 	s.handle("POST "+workspace+"/recordings/{recording}/capture/renew", s.tenant(true, recordingChanges, s.renewCapture))
+	s.handle("POST "+workspace+"/recordings/{recording}/admit-stopped", s.tenant(true, recordingChanges, s.admitStopped))
 	s.handle("PUT "+workspace+"/recordings/{recording}/finish", s.tenant(true, recordingChanges, finishRecording))
 	s.handle("GET "+workspace+"/calendar", s.tenant(false, read, recordingCalendar))
 	s.handle("GET "+workspace+"/usage", s.tenant(false, read, s.workspaceUsage))

@@ -37,7 +37,7 @@ export function mergeRecordings(accountId:string,workspace:Pick<Workspace,'id'|'
  for(const entry of locals){const r=entry.record;if(r.accountId!==accountId||r.workspaceId!==workspace.id)continue
  map.set(key(r.accountId,r.id),{id:r.id,accountId:r.accountId,workspaceId:r.workspaceId,mode:r.mode,createdAt:r.createdAt,activeMs:r.activeMs,phase:r.phase,local:entry})}
  if(workspace.kind==='business')for(const s of servers){if(s.workspace_id!==workspace.id)continue;const k=key(s.account_id,s.id),old=map.get(k)
- map.set(k,{...old,id:s.id,accountId:s.account_id,workspaceId:s.workspace_id,mode:s.mode,createdAt:s.started_at,activeMs:s.active_ms,phase:s.status,server:s})}
+ map.set(k,{...old,id:s.id,accountId:s.account_id,workspaceId:s.workspace_id,mode:s.mode,createdAt:s.captured_at??s.started_at,activeMs:s.active_ms,phase:s.status,server:s})}
  return [...map.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||a.id.localeCompare(b.id))
 }
 export function recordName(row:RecordingRow,timeZone:string):string {return 'Recording · '+new Intl.DateTimeFormat(undefined,{timeZone,dateStyle:'medium',timeStyle:'short'}).format(new Date(row.createdAt))}

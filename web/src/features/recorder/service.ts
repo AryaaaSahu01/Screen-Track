@@ -2,7 +2,8 @@ import {RecorderEngine} from './engine.ts'
 import {activityTime} from './activityTime.ts'
 import {LocalEncoder} from './encoder.ts'
 import {localRepository,chooseFolder} from './storage.ts'
-import {basePath,enrollIdentity,mediaTransport,uploadFinal,readCiphertext,leaseRemaining} from './transport.ts'
+import {basePath,enrollIdentity,mediaTransport,readCiphertext,leaseRemaining} from './transport.ts'
+import {CompanyDelivery} from './delivery.ts'
 import type {Capture,ServerEncryption} from './transport.ts'
 import {openArtifact,signerId} from './crypto.ts'
 import type {Bytes,Kind} from './crypto.ts'
@@ -38,6 +39,12 @@ export class RecorderService{
  private lastCheckpoint=0
  private releaseLock:{id:symbol;release:()=>void}|null=null
  private accountLoading:Promise<void>|null=null
+ private delivery=new CompanyDelivery({
+  list:account=>localRepository.deliveries(account),entry:(account,id)=>localRepository.entry(account,id),update:(account,id,change)=>localRepository.updateDelivery(account,id,change),identity:account=>localRepository.identity(account),
+  prepare:async(entry,kind)=>{await localRepository.permission(entry.destination,false);const output=entry.record.finals[kind];if(!output||output.file.purpose!=='final')throw Error('The final artifact is not committed locally.');const plain=await localRepository.read(entry.record,entry.destination,output.file);plain.fill(0);return localRepository.sealed(entry.record,entry.destination,output.file)},
+  transport:signal=>this.api(signal),lock:async(name,work)=>{if(!navigator.locks?.request)throw Error('This browser cannot coordinate company uploads across tabs. Your recording stays local.');await navigator.locks.request(name,{ifAvailable:true},async lock=>{if(lock)await work()})},
+  changed:()=>{void this.reload()},serverChanged:()=>{if(typeof window!=='undefined')window.dispatchEvent(new Event('screen-track-recordings-changed'))},
+ })
  subscribe=(listener:()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener)}}
  getSnapshot=()=>this.state
  onExpired=(listener:()=>void)=>{this.expirationListeners.add(listener);return()=>{this.expirationListeners.delete(listener)}}
@@ -54,6 +61,7 @@ export class RecorderService{
  }
  observeSession(session:SessionState){
   this.connected=session.status==='signed_in'
+  this.delivery.session(this.state.accountId,this.connected)
   if(session.status==='signed_in'){
    if(this.state.accountId===session.user.id)return
    const account=session.user.id,version=++this.identityVersion
@@ -63,7 +71,7 @@ export class RecorderService{
     const keys=await localRepository.identity(account)
     const [records,destination]=await Promise.all([localRepository.list(account),localRepository.defaultDestination(account)])
     if(version===this.identityVersion){
-     this.publish({records,destination,recordsStatus:'ready'})
+     this.publish({records,destination,recordsStatus:'ready'});this.delivery.session(account,true)
      const id=await signerId(keys)
      if(version!==this.identityVersion)return
      void this.api(signal).request<{items:{key_id:string;revoked_at:string|null}[]}>('/api/v1/me/signing-keys').then(list=>{if(version===this.identityVersion)this.publish({enrolled:Array.isArray(list.items)&&list.items.some(k=>k.key_id===id&&!k.revoked_at)})}).catch(()=>{})
@@ -74,6 +82,7 @@ export class RecorderService{
   }
  }
  private retireIdentity(){
+  this.delivery.session(null,false)
   this.requests.abort();this.requests=new AbortController();this.closePlayback()
   const engine=this.engine??this.processing,token=this.releaseLock?.id
   this.processing?.cancel();this.engine=null;this.processing=null
@@ -305,7 +314,7 @@ export class RecorderService{
    if(version!==this.identityVersion){stopDisplayCapture(stream);return}
    if(stream){
     const r=this.newRecord(old.record.accountId,{id:old.record.workspaceId,name:old.record.workspaceName,kind:'business'},old.record.mode,old.record.quality,old.destination)
-    r.error='Company lease expired. This distinct local recording is pending admission; offline admission is not implemented.'
+    r.error='Company lease expired. This distinct recording stays local. After Stop and local save, Upload can request a new stopped admission.'
     await localRepository.save(r,old.destination)
     if(version!==this.identityVersion){stopDisplayCapture(stream);return}
     this.video=oldVideo;await this.attach(stream,r,old.destination)
@@ -315,12 +324,8 @@ export class RecorderService{
   }catch(error){stopDisplayCapture(stream);this.unlock();this.fail(error)}finally{this.splitting=false;this.publish({busy:false})}
  }
  private async finishServer(r:LocalRecording,d:Destination,signal=this.requests.signal){
-  if(!r.business||!r.admitted||r.serverFinalized||!r.activeMs)return
-  if(signal.aborted||r.accountId!==this.state.accountId)throw new DOMException('Account context changed','AbortError')
-  try{
-   await this.api(signal).request(basePath(r)+'/finish','PUT',{capture_id:r.captureId,status:'local_finalized',active_ms:r.activeMs})
-   r.serverFinalized=true;await localRepository.save(r,d)
-  }catch(error){r.error=error instanceof Error?error.message:'Waiting for connection to finalize company accounting.';await localRepository.save(r,d);throw error}
+  if(signal.aborted||r.accountId!==this.state.accountId)return
+  await this.delivery.finalize({record:r,destination:d})
  }
  async reload(){
   const account=this.state.accountId,version=this.identityVersion;if(!account)return
@@ -347,16 +352,18 @@ export class RecorderService{
   }
  }
  async upload(entry:Entry,kind:Kind){
-  if(this.state.busy||entry.record.accountId!==this.state.accountId||!this.connected)return
-  this.publish({busy:true,error:null})
-  const signal=this.requests.signal
+  if(entry.record.accountId!==this.state.accountId)return
+  const version=this.identityVersion,signal=this.requests.signal
+  const current=()=>version===this.identityVersion&&!signal.aborted&&entry.record.accountId===this.state.accountId
   try{
-   await this.finishServer(entry.record,entry.destination)
-   const output=entry.record.finals[kind];if(!output)throw Error('This artifact is not saved locally.')
-   const plain=await localRepository.read(entry.record,entry.destination,output.file);plain.fill(0)
-   const file=await localRepository.sealed(entry.record,entry.destination,output.file)
-   await uploadFinal(entry.record,kind,file,this.api(signal),async()=>{await localRepository.save(entry.record,entry.destination);if(!signal.aborted)this.publish()},signal)
-  }catch(error){if(!signal.aborted)this.fail(error)}finally{if(!signal.aborted){this.publish({busy:false});await this.reload()}}
+   await localRepository.permission(entry.destination,true)
+   if(!current())return
+   const fresh=await localRepository.entry(entry.record.accountId,entry.record.id)
+   if(!current())return
+   if(!fresh)throw Error('The encrypted recording is not committed in local recovery storage.')
+   await this.delivery.enqueue(fresh,kind)
+   if(current())await this.reload()
+  }catch(error){if(current())this.fail(error)}
  }
  async playback(entry:PlaybackEntry,kind:Kind,server=false){
   const account=this.state.accountId,version=this.identityVersion

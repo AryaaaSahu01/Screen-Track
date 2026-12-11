@@ -1,7 +1,7 @@
 import {ApiError,createApi,isUUID} from '../../lib/api.ts'
 import {validDay,validMonth} from './model.ts'
 import type {Descriptor,Kind} from '../recorder/crypto.ts'
-export type ServerRecording={id:string;workspace_id:string;account_id:string;mode:'fast'|'screenshots'|'both';status:'open'|'local_finalized'|'abandoned';active_ms:number|null;started_at:string;closed_at:string|null;cloud_available:boolean;cloud_playable:boolean;media_protection:'legacy_plaintext'|'encrypted_v1'}
+export type ServerRecording={id:string;workspace_id:string;account_id:string;mode:'fast'|'screenshots'|'both';status:'open'|'local_finalized'|'abandoned';active_ms:number|null;started_at:string;closed_at:string|null;cloud_available:boolean;cloud_playable:boolean;media_protection:'legacy_plaintext'|'encrypted_v1';captured_at?:string;admission_kind?:'live'|'stopped';client_started_at?:string|null;client_stopped_at?:string|null}
 export type RecordingPage={items:ServerRecording[];next_cursor?:string}
 export type CalendarData={month:string;time_zone:string;days:{day:string;sessions:number}[]}
 export type RecordingFilter={month?:string;date?:string;cursor?:string;limit?:number}
@@ -15,6 +15,9 @@ function recording(v:unknown,workspace:string):ServerRecording {
  if(r.active_ms!==null&&(!Number.isSafeInteger(r.active_ms)||Number(r.active_ms)<0))throw Error('Invalid duration')
  if(!Number.isFinite(Date.parse(text(r.started_at)))||(r.closed_at!==null&&!Number.isFinite(Date.parse(text(r.closed_at)))))throw Error('Invalid date')
  if(typeof r.cloud_available!=='boolean'||typeof r.cloud_playable!=='boolean')throw Error('Invalid availability')
+ if(r.admission_kind!==undefined&&!['live','stopped'].includes(String(r.admission_kind)))throw Error('Invalid admission provenance')
+ for(const name of ['captured_at','client_started_at','client_stopped_at'])if(r[name]!==undefined&&r[name]!==null&&!Number.isFinite(Date.parse(text(r[name]))))throw Error('Invalid capture provenance')
+ if(r.admission_kind==='stopped'&&(typeof r.client_started_at!=='string'||typeof r.client_stopped_at!=='string'||r.captured_at!==r.client_started_at||Date.parse(r.client_stopped_at)<Date.parse(r.client_started_at)))throw Error('Incomplete client-reported capture provenance')
  return {...r,id:id(r.id),account_id:id(r.account_id)} as ServerRecording
 }
 const validCursor=(v:string)=>/^[A-Za-z0-9_-]{1,512}$/.test(v)

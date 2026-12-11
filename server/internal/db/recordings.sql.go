@@ -14,7 +14,7 @@ import (
 const closeRecording = `-- name: CloseRecording :one
 UPDATE screen_track.recordings SET status = $3, active_ms = $5, closed_at = $4
 WHERE workspace_id = $1 AND id = $2 AND status = 'open'
-RETURNING workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable, media_protection, cloud_available
+RETURNING workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable, media_protection, cloud_available, admission_kind, client_started_at, client_stopped_at
 `
 
 type CloseRecordingParams struct {
@@ -49,6 +49,9 @@ func (q *Queries) CloseRecording(ctx context.Context, arg CloseRecordingParams) 
 		&i.CloudPlayable,
 		&i.MediaProtection,
 		&i.CloudAvailable,
+		&i.AdmissionKind,
+		&i.ClientStartedAt,
+		&i.ClientStoppedAt,
 	)
 	return i, err
 }
@@ -91,7 +94,7 @@ func (q *Queries) GetLease(ctx context.Context) (GetLeaseRow, error) {
 }
 
 const getRecording = `-- name: GetRecording :one
-SELECT workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable, media_protection, cloud_available
+SELECT workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable, media_protection, cloud_available, admission_kind, client_started_at, client_stopped_at
 FROM screen_track.recordings WHERE workspace_id = $1 AND id = $2
 `
 
@@ -118,22 +121,47 @@ func (q *Queries) GetRecording(ctx context.Context, arg GetRecordingParams) (Scr
 		&i.CloudPlayable,
 		&i.MediaProtection,
 		&i.CloudAvailable,
+		&i.AdmissionKind,
+		&i.ClientStartedAt,
+		&i.ClientStoppedAt,
 	)
 	return i, err
 }
 
+const insertStoppedAdmission = `-- name: InsertStoppedAdmission :exec
+INSERT INTO screen_track.stopped_admissions(account_id,request_id,workspace_id,recording_id,fingerprint)
+VALUES(screen_track.actor_id(),$1,$2,$3,$4)
+`
+
+type InsertStoppedAdmissionParams struct {
+	RequestID   pgtype.UUID `json:"request_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+	Fingerprint string      `json:"fingerprint"`
+}
+
+func (q *Queries) InsertStoppedAdmission(ctx context.Context, arg InsertStoppedAdmissionParams) error {
+	_, err := q.db.Exec(ctx, insertStoppedAdmission,
+		arg.RequestID,
+		arg.WorkspaceID,
+		arg.RecordingID,
+		arg.Fingerprint,
+	)
+	return err
+}
+
 const listRecordings = `-- name: ListRecordings :many
-SELECT workspace_id, id, account_id, mode, status, started_at, active_ms, closed_at, cloud_playable, media_protection, cloud_available
+SELECT workspace_id, id, account_id, mode, status, started_at, active_ms, closed_at, cloud_playable, media_protection, cloud_available, admission_kind, client_started_at, client_stopped_at, coalesce(client_started_at,started_at) AS captured_at
 FROM screen_track.recordings WHERE workspace_id = $1 AND status <> 'abandoned'
     AND ($2::timestamptz IS NULL OR
-        (started_at >= $2::timestamptz - interval '26 hours'
-         AND started_at AT TIME ZONE $3::text >= $2::timestamptz AT TIME ZONE 'UTC'))
+        (coalesce(client_started_at,started_at) >= $2::timestamptz - interval '26 hours'
+         AND coalesce(client_started_at,started_at) AT TIME ZONE $3::text >= $2::timestamptz AT TIME ZONE 'UTC'))
     AND ($4::timestamptz IS NULL OR
-        (started_at < $4::timestamptz + interval '26 hours'
-         AND started_at AT TIME ZONE $3::text < $4::timestamptz AT TIME ZONE 'UTC'))
+        (coalesce(client_started_at,started_at) < $4::timestamptz + interval '26 hours'
+         AND coalesce(client_started_at,started_at) AT TIME ZONE $3::text < $4::timestamptz AT TIME ZONE 'UTC'))
     AND ($5::timestamptz IS NULL OR
-        (started_at, id) < ($5::timestamptz, $6::uuid))
-ORDER BY started_at DESC, id DESC LIMIT $7::integer
+        (coalesce(client_started_at,started_at), id) < ($5::timestamptz, $6::uuid))
+ORDER BY coalesce(client_started_at,started_at) DESC, id DESC LIMIT $7::integer
 `
 
 type ListRecordingsParams struct {
@@ -158,6 +186,10 @@ type ListRecordingsRow struct {
 	CloudPlayable   bool               `json:"cloud_playable"`
 	MediaProtection string             `json:"media_protection"`
 	CloudAvailable  bool               `json:"cloud_available"`
+	AdmissionKind   string             `json:"admission_kind"`
+	ClientStartedAt pgtype.Timestamptz `json:"client_started_at"`
+	ClientStoppedAt pgtype.Timestamptz `json:"client_stopped_at"`
+	CapturedAt      pgtype.Timestamptz `json:"captured_at"`
 }
 
 func (q *Queries) ListRecordings(ctx context.Context, arg ListRecordingsParams) ([]ListRecordingsRow, error) {
@@ -189,6 +221,10 @@ func (q *Queries) ListRecordings(ctx context.Context, arg ListRecordingsParams) 
 			&i.CloudPlayable,
 			&i.MediaProtection,
 			&i.CloudAvailable,
+			&i.AdmissionKind,
+			&i.ClientStartedAt,
+			&i.ClientStoppedAt,
+			&i.CapturedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -263,13 +299,13 @@ func (q *Queries) RecordingBudget(ctx context.Context, arg RecordingBudgetParams
 }
 
 const recordingCalendar = `-- name: RecordingCalendar :many
-SELECT to_char(started_at AT TIME ZONE $2::text, 'YYYY-MM-DD')::text AS day, count(*)::bigint AS sessions
+SELECT to_char(coalesce(client_started_at,started_at) AT TIME ZONE $2::text, 'YYYY-MM-DD')::text AS day, count(*)::bigint AS sessions
 FROM screen_track.recordings
 WHERE workspace_id = $1 AND status = 'local_finalized'
-AND started_at >= $3::timestamptz - interval '26 hours'
-AND started_at < $4::timestamptz + interval '26 hours'
-AND started_at AT TIME ZONE $2::text >= $3::timestamptz AT TIME ZONE 'UTC'
-AND started_at AT TIME ZONE $2::text < $4::timestamptz AT TIME ZONE 'UTC'
+AND coalesce(client_started_at,started_at) >= $3::timestamptz - interval '26 hours'
+AND coalesce(client_started_at,started_at) < $4::timestamptz + interval '26 hours'
+AND coalesce(client_started_at,started_at) AT TIME ZONE $2::text >= $3::timestamptz AT TIME ZONE 'UTC'
+AND coalesce(client_started_at,started_at) AT TIME ZONE $2::text < $4::timestamptz AT TIME ZONE 'UTC'
 GROUP BY 1 ORDER BY 1
 `
 
@@ -329,7 +365,7 @@ func (q *Queries) RemoveMatchingLease(ctx context.Context, arg RemoveMatchingLea
 const resumeRecording = `-- name: ResumeRecording :one
 UPDATE screen_track.recordings SET capture_id = $3
 WHERE workspace_id = $1 AND id = $2 AND status = 'open'
-RETURNING workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable, media_protection, cloud_available
+RETURNING workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable, media_protection, cloud_available, admission_kind, client_started_at, client_stopped_at
 `
 
 type ResumeRecordingParams struct {
@@ -356,6 +392,9 @@ func (q *Queries) ResumeRecording(ctx context.Context, arg ResumeRecordingParams
 		&i.CloudPlayable,
 		&i.MediaProtection,
 		&i.CloudAvailable,
+		&i.AdmissionKind,
+		&i.ClientStartedAt,
+		&i.ClientStoppedAt,
 	)
 	return i, err
 }
@@ -363,7 +402,7 @@ func (q *Queries) ResumeRecording(ctx context.Context, arg ResumeRecordingParams
 const startRecording = `-- name: StartRecording :one
 INSERT INTO screen_track.recordings (workspace_id, id, account_id, capture_id, mode, started_at, reserved_until, max_active_ms)
 VALUES ($1, $2, screen_track.actor_id(), $3, $4, $5, $6, $7)
-RETURNING workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable, media_protection, cloud_available
+RETURNING workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable, media_protection, cloud_available, admission_kind, client_started_at, client_stopped_at
 `
 
 type StartRecordingParams struct {
@@ -402,6 +441,74 @@ func (q *Queries) StartRecording(ctx context.Context, arg StartRecordingParams) 
 		&i.CloudPlayable,
 		&i.MediaProtection,
 		&i.CloudAvailable,
+		&i.AdmissionKind,
+		&i.ClientStartedAt,
+		&i.ClientStoppedAt,
+	)
+	return i, err
+}
+
+const startStoppedRecording = `-- name: StartStoppedRecording :one
+INSERT INTO screen_track.recordings(workspace_id,id,account_id,capture_id,mode,status,started_at,reserved_until,max_active_ms,active_ms,closed_at,admission_kind,client_started_at,client_stopped_at)
+VALUES($1,$2,screen_track.actor_id(),NULL,$3,'local_finalized',$4,$4,$5,$5,$4,'stopped',$6,$7) RETURNING workspace_id, id, account_id, capture_id, mode, status, started_at, reserved_until, max_active_ms, active_ms, closed_at, cloud_playable, media_protection, cloud_available, admission_kind, client_started_at, client_stopped_at
+`
+
+type StartStoppedRecordingParams struct {
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	ID              pgtype.UUID        `json:"id"`
+	Mode            string             `json:"mode"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	MaxActiveMs     int64              `json:"max_active_ms"`
+	ClientStartedAt pgtype.Timestamptz `json:"client_started_at"`
+	ClientStoppedAt pgtype.Timestamptz `json:"client_stopped_at"`
+}
+
+func (q *Queries) StartStoppedRecording(ctx context.Context, arg StartStoppedRecordingParams) (ScreenTrackRecording, error) {
+	row := q.db.QueryRow(ctx, startStoppedRecording,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.Mode,
+		arg.StartedAt,
+		arg.MaxActiveMs,
+		arg.ClientStartedAt,
+		arg.ClientStoppedAt,
+	)
+	var i ScreenTrackRecording
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.ID,
+		&i.AccountID,
+		&i.CaptureID,
+		&i.Mode,
+		&i.Status,
+		&i.StartedAt,
+		&i.ReservedUntil,
+		&i.MaxActiveMs,
+		&i.ActiveMs,
+		&i.ClosedAt,
+		&i.CloudPlayable,
+		&i.MediaProtection,
+		&i.CloudAvailable,
+		&i.AdmissionKind,
+		&i.ClientStartedAt,
+		&i.ClientStoppedAt,
+	)
+	return i, err
+}
+
+const stoppedAdmission = `-- name: StoppedAdmission :one
+SELECT account_id, request_id, workspace_id, recording_id, fingerprint FROM screen_track.stopped_admissions WHERE account_id=screen_track.actor_id() AND request_id=$1
+`
+
+func (q *Queries) StoppedAdmission(ctx context.Context, requestID pgtype.UUID) (ScreenTrackStoppedAdmission, error) {
+	row := q.db.QueryRow(ctx, stoppedAdmission, requestID)
+	var i ScreenTrackStoppedAdmission
+	err := row.Scan(
+		&i.AccountID,
+		&i.RequestID,
+		&i.WorkspaceID,
+		&i.RecordingID,
+		&i.Fingerprint,
 	)
 	return i, err
 }

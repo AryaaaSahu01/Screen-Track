@@ -1,0 +1,120 @@
+# Separate, opt-in single-host pilot. Never aliases the historical local volumes.
+name: screen-track-pilot
+services:
+  postgres:
+    image: postgres:17.12-bookworm
+    pull_policy: never
+    environment:
+      POSTGRES_DB: screen_track_pilot
+      POSTGRES_PASSWORD: ${PILOT_POSTGRES_PASSWORD:?initialize pilot first}
+      SCREEN_TRACK_OWNER_PASSWORD: ${PILOT_OWNER_PASSWORD:?initialize pilot first}
+      SCREEN_TRACK_APP_PASSWORD: ${PILOT_APP_PASSWORD:?initialize pilot first}
+    volumes:
+      - pilot-postgres:/var/lib/postgresql/data
+      - ./db/bootstrap.sql:/docker-entrypoint-initdb.d/010-screen-track-roles.sql:ro
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, screen_track_pilot]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+  store-init:
+    image: ${PILOT_NATIVE_IMAGE:?initialize pilot first}
+    pull_policy: never
+    user: '0:0'
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    entrypoint: [/bin/sh, /scripts/init-pilot-store.sh]
+    volumes:
+      - pilot-media:/media
+      - ./bin/pilot/init-pilot-store.sh:/scripts/init-pilot-store.sh:ro
+  migrate:
+    image: ${PILOT_NATIVE_IMAGE:?initialize pilot first}
+    pull_policy: never
+    profiles: [provision]
+    user: '65532:65532'
+    cap_drop: [ALL]
+    read_only: true
+    entrypoint: [/app/migrate]
+    environment:
+      APP_ENV: development
+      MIGRATION_DATABASE_URL: postgres://screen_track_owner:${PILOT_OWNER_PASSWORD}@postgres:5432/screen_track_pilot?sslmode=disable
+    volumes:
+      - ./bin/pilot/migrate:/app/migrate:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+  api:
+    image: ${PILOT_NATIVE_IMAGE:?initialize pilot first}
+    pull_policy: never
+    user: '65532:65532'
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    entrypoint: [/app/local-runtime]
+    stop_grace_period: 55s
+    environment:
+      APP_ENV: development
+      HTTP_ADDR: 127.0.0.1:8081
+      APP_ORIGIN: ${PILOT_APP_ORIGIN:-http://localhost:8080}
+      FRONTEND_DIR: /public
+      DATABASE_URL: postgres://screen_track_app:${PILOT_APP_PASSWORD}@postgres:5432/screen_track_pilot?sslmode=disable
+      OIDC_ISSUER: http://localhost:8280/realms/screen-track
+      OIDC_CLIENT_ID: screen-track-local
+      OIDC_CLIENT_SECRET: ${PILOT_OIDC_SECRET:?initialize pilot first}
+      OIDC_STEP_UP_ACR: '2'
+      OIDC_ALLOWED_EMAIL_DOMAINS: example.test
+      MEDIA_ROOT: /media/private
+      MEDIA_ADOPT_LEGACY_ROOT: 'false'
+    ports:
+      - '127.0.0.1:8080:8080'
+      - '127.0.0.1:8280:8280'
+    volumes:
+      - ./bin/pilot/api:/app/api:ro
+      - ./bin/pilot/local-runtime:/app/local-runtime:ro
+      - ../web/dist:/public:ro
+      - pilot-media:/media
+    depends_on:
+      postgres: {condition: service_healthy}
+      store-init: {condition: service_completed_successfully}
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    pull_policy: never
+    network_mode: service:api
+    command: [start-dev, --import-realm]
+    environment:
+      KC_HTTP_PORT: '8280'
+      KC_HOSTNAME: http://localhost:8280
+    volumes:
+      - pilot-keycloak:/opt/keycloak/data
+      - ./bin/pilot/realm.json:/opt/keycloak/data/import/screen-track-realm.json:ro
+    mem_limit: 1g
+    depends_on:
+      api: {condition: service_started}
+  worker:
+    image: ${PILOT_NATIVE_IMAGE:?initialize pilot first}
+    pull_policy: never
+    user: '65532:65532'
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    entrypoint: [/app/media-worker]
+    stop_grace_period: 30s
+    tmpfs: ['/tmp:size=67108864,mode=1777']
+    shm_size: 64m
+    environment:
+      APP_ENV: development
+      MEDIA_ROOT: /media/private
+      MEDIA_ADOPT_LEGACY_ROOT: 'false'
+      MEDIA_FFPROBE: /usr/local/bin/ffprobe
+      MEDIA_WORKER_DATABASE_URL: postgres://screen_track_media_worker:${PILOT_WORKER_PASSWORD}@postgres:5432/screen_track_pilot?sslmode=disable
+    volumes:
+      - ./bin/pilot/media-worker:/app/media-worker:ro
+      - pilot-media:/media
+    depends_on:
+      postgres: {condition: service_healthy}
+      store-init: {condition: service_completed_successfully}
+volumes:
+  pilot-postgres:
+  pilot-keycloak:
+  pilot-media:

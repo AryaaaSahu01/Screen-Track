@@ -98,7 +98,7 @@ export class RecorderEngine{
   else this.ended=this.record.activeMs
   this.record.activeMs=Math.floor(this.ended)
   if(!keepSource)this.ports.stopSource()
-  this.record.phase='finalizing';this.changed()
+  this.record.stoppedAt??=new Date().toISOString();this.record.phase='finalizing';this.changed()
   this.stopping=(async()=>{
    await this.pending
    await this.ports.repo.save(this.record,this.destination)

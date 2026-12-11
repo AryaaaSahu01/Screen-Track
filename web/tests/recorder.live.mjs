@@ -42,10 +42,9 @@ try{
  const progress=await page.evaluate(async path=>(await fetch(path)).json(),progressPath)
  assert.ok(progress.received_bytes>0&&progress.received_bytes<progress.total_bytes)
  result.resume={authoritativeOffsetBeforeReload:progress.received_bytes,totalCiphertextBytes:progress.total_bytes}
- await page.reload();await page.getByRole('button',{name:'Upload Fast',exact:true}).waitFor()
- assert.match(await page.locator('.recording-output').first().innerText(),/Waiting for connection/,'interrupted upload must not claim it is still transmitting after reopen')
- await page.getByRole('button',{name:'Upload Fast',exact:true}).click()
+ await page.reload()
  await page.getByRole('button',{name:'Play server copy',exact:true}).waitFor({timeout:120000})
+ result.resume.automaticAfterReload=true
  await page.locator('.server-artifacts').getByText('Received by server · ciphertext signature verified',{exact:true}).first().waitFor()
  result.groups.push('browser reload during a partially committed real upload preserves ciphertext and resumes at authoritative server offset')
  result.groups.push('actual FFmpeg output encrypted locally, real finalize/intake/chunks/complete/River signature availability')

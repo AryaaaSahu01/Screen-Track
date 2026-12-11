@@ -25,6 +25,7 @@ export function RecordingHistory({accountId,workspace,route,navigation,onExpired
  const month=route.month??dayInZone(new Date().toISOString(),workspace.time_zone).slice(0,7),recent=route.view==='overview'&&!route.recording
  useEffect(()=>{void store.configure({accountId,workspace,month,date:route.date,recent})},[store,accountId,workspace,month,route.date,recent])
  useEffect(()=>()=>store.stop(),[store])
+ useEffect(()=>{const refresh=()=>{void store.refresh()};window.addEventListener('screen-track-recordings-changed',refresh);return()=>window.removeEventListener('screen-track-recordings-changed',refresh)},[store,accountId,workspace.id])
  useEffect(()=>{recorderService.closePlayback();return()=>recorderService.closePlayback()},[accountId,workspace.id,workspace.role,route.view,route.recording,state.generation])
  const current=state.scope?.accountId===accountId&&state.scope.workspace.id===workspace.id&&state.scope.workspace.role===workspace.role&&state.scope.month===month&&state.scope.date===route.date&&state.scope.recent===recent
  useEffect(()=>{if(route.recording&&current)void store.open(route.recording)},[store,route.recording,current,state.generation])
@@ -49,6 +50,7 @@ export function RecordingHistory({accountId,workspace,route,navigation,onExpired
    {workspace.kind==='business'&&current&&state.detail.error&&<ErrorNotice error={state.detail.error} onRetry={()=>void store.open(route.recording!)} />}
    {row?<><h1 ref={detailHeading} tabIndex={-1}>{recordName(row,workspace.time_zone)}</h1><p className="muted">{workspace.name} · {modeName(row.mode)} · {duration(row.activeMs)} active · {workspace.time_zone}</p>
     {row.local&&<RecordingActions entry={row.local} onFresh={fresh} />}
+    {row.server?.admission_kind==='stopped'&&<p className="small muted">Capture date reported by this device. Company quota accounted at {new Date(row.server.started_at).toLocaleString()}.</p>}
     {row.server&&current&&state.detail.status==='ready'&&(!state.detail.error)&&<ServerArtifacts key={accountId+':'+workspace.id+':'+workspace.role+':'+state.generation+':'+row.id+':'+(row.local?.record.finals.fast?.state==='received')+':'+(row.local?.record.finals.screenshots?.state==='received')} row={row} workspace={workspace} accountId={accountId} onExpired={onExpired}/>}
     {!row.local&&!row.server&&<p>This recording is unavailable.</p>}
     <Playback workspaceId={workspace.id} recordingId={row.id}/>

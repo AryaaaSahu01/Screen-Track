@@ -17,6 +17,7 @@ import (
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/identity"
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/media"
 	"github.com/AryaaaSahu01/Screen-Track/server/internal/store"
+	"github.com/AryaaaSahu01/Screen-Track/server/internal/webapp"
 )
 
 func main() {
@@ -61,8 +62,17 @@ func run(log *slog.Logger) error {
 	}
 
 	defer listener.Close()
+	var handler http.Handler = httpapi.New(cfg, data, provider, log, uploads)
+	if directory := os.Getenv("FRONTEND_DIR"); directory != "" {
+		public, err := webapp.Open(directory, handler)
+		if err != nil {
+			return err
+		}
+		defer public.Close()
+		handler = public
+	}
 	srv := &http.Server{
-		Handler:           httpapi.New(cfg, data, provider, log, uploads),
+		Handler:           handler,
 		BaseContext:       func(net.Listener) context.Context { return life },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

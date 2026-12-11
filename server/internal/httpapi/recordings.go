@@ -24,11 +24,20 @@ type recordingView struct {
 	CloudPlayable   bool               `json:"cloud_playable"`
 	CloudAvailable  bool               `json:"cloud_available"`
 	MediaProtection string             `json:"media_protection"`
+	AdmissionKind   string             `json:"admission_kind"`
+	ClientStartedAt pgtype.Timestamptz `json:"client_started_at"`
+	ClientStoppedAt pgtype.Timestamptz `json:"client_stopped_at"`
+	CapturedAt      pgtype.Timestamptz `json:"captured_at"`
 }
 
 func viewRecording(row db.ScreenTrackRecording) recordingView {
+	captured := row.StartedAt
+	if row.ClientStartedAt.Valid {
+		captured = row.ClientStartedAt
+	}
 	return recordingView{
 		ID: row.ID, WorkspaceID: row.WorkspaceID, AccountID: row.AccountID, Mode: row.Mode,
+		AdmissionKind: row.AdmissionKind, ClientStartedAt: row.ClientStartedAt, ClientStoppedAt: row.ClientStoppedAt, CapturedAt: captured,
 		Status: row.Status, StartedAt: row.StartedAt, ActiveMS: row.ActiveMs, ClosedAt: row.ClosedAt, CloudPlayable: row.CloudPlayable, CloudAvailable: row.CloudAvailable, MediaProtection: row.MediaProtection,
 	}
 }
@@ -385,8 +394,10 @@ func listRecordings(r *http.Request, q *db.Queries, _ db.BindSessionRow, w db.Ge
 	}
 	items := make([]recordingView, 0, len(rows))
 	for _, row := range rows {
+		captured := row.CapturedAt
 		items = append(items, recordingView{
 			ID: row.ID, WorkspaceID: row.WorkspaceID, AccountID: row.AccountID, Mode: row.Mode,
+			AdmissionKind: row.AdmissionKind, ClientStartedAt: row.ClientStartedAt, ClientStoppedAt: row.ClientStoppedAt, CapturedAt: captured,
 			Status: row.Status, StartedAt: row.StartedAt, ActiveMS: row.ActiveMs, ClosedAt: row.ClosedAt, CloudPlayable: row.CloudPlayable, CloudAvailable: row.CloudAvailable, MediaProtection: row.MediaProtection,
 		})
 	}
@@ -394,7 +405,11 @@ func listRecordings(r *http.Request, q *db.Queries, _ db.BindSessionRow, w db.Ge
 }
 
 func recordingCursor(row recordingView) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(row.StartedAt.Time.UTC().Format(time.RFC3339Nano) + "/" + row.ID.String()))
+	captured := row.CapturedAt
+	if !captured.Valid {
+		captured = row.StartedAt
+	}
+	return base64.RawURLEncoding.EncodeToString([]byte(captured.Time.UTC().Format(time.RFC3339Nano) + "/" + row.ID.String()))
 }
 
 func readRecordingCursor(cursor string) (time.Time, pgtype.UUID, error) {

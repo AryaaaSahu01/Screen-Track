@@ -188,6 +188,9 @@ type ScreenTrackRecording struct {
 	CloudPlayable   bool               `json:"cloud_playable"`
 	MediaProtection string             `json:"media_protection"`
 	CloudAvailable  bool               `json:"cloud_available"`
+	AdmissionKind   string             `json:"admission_kind"`
+	ClientStartedAt pgtype.Timestamptz `json:"client_started_at"`
+	ClientStoppedAt pgtype.Timestamptz `json:"client_stopped_at"`
 }
 
 type ScreenTrackRecordingLease struct {
@@ -224,6 +227,14 @@ type ScreenTrackSigningKeyChallenge struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
 	ConsumedAt  pgtype.Timestamptz `json:"consumed_at"`
+}
+
+type ScreenTrackStoppedAdmission struct {
+	AccountID   pgtype.UUID `json:"account_id"`
+	RequestID   pgtype.UUID `json:"request_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+	Fingerprint string      `json:"fingerprint"`
 }
 
 type ScreenTrackWorkspace struct {

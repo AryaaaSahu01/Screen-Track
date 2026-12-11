@@ -6,7 +6,7 @@ import {recorderService} from './service'
 import {kinds} from './types'
 import type {Kind} from './crypto'
 const label=(kind:Kind)=>kind==='fast'?'Fast':'Screenshots'
-const stateLabel={saved:'Saved locally',waiting:'Waiting for connection',uploading:'Uploading',received:'Received by server',attention:'Failure requiring attention'}
+const stateLabel={saved:'Saved locally',queued:'Queued for company upload',waiting:'Waiting for connection',uploading:'Uploading',received:'Received by server',attention:'Failure requiring attention'}
 export function ActiveRecording(){
  const state=useSyncExternalStore(recorderService.subscribe,recorderService.getSnapshot)
  const r=state.active
@@ -14,7 +14,7 @@ export function ActiveRecording(){
  return <section className="recording-banner" aria-label="Current recording">
   <div><strong>{r.phase==='capturing'?'Capturing':r.phase==='finalizing'?'Finalizing':'Paused'} · {r.workspaceName}</strong><p>Destination: {r.destination}</p><p className="muted">{(r.activeMs/1000).toFixed(1)} active seconds · {r.accepted.fast} fast / {r.accepted.screenshots} screenshot samples committed · {r.missed.fast+r.missed.screenshots} missed</p></div>
   <div className="actions">{r.phase==='finalizing'&&state.canCancel&&<button type="button" className="secondary" onClick={()=>recorderService.cancelProcessing()}>Cancel processing, keep saved samples</button>}<button type="button" className="secondary" disabled={r.phase==='finalizing'||r.phase==='paused'&&r.activeMs>=r.maxActiveMs} onClick={()=>void recorderService.pauseResume()}>{r.phase==='capturing'?'Pause':'Resume'}</button><button type="button" disabled={r.phase==='finalizing'} onClick={()=>void recorderService.stop()}>Stop</button></div>
-  {r.business&&!r.admitted&&<p role="status">Pending company admission — local only. Offline admission is not implemented.</p>}
+  {r.business&&!r.admitted&&<p role="status">Pending company admission — local only. Stop and save locally, then choose Upload to request admission.</p>}
   {r.error&&<p role="status">{r.error}</p>}
  </section>
 }
@@ -56,12 +56,12 @@ export function RecordingActions({entry,onFresh}:{entry:import('../history/model
  return <div className="recording-actions">
   <p>Destination: {r.destination}</p>
   {r.phase==='interrupted'&&<p>Interrupted — capture did not continue while closed.</p>}
-  {r.business&&!r.admitted&&<p role="status">Pending company admission. Kept locally; offline admission is not implemented.</p>}
+ {r.business&&!r.admitted&&<p role="status">Pending company admission. Kept locally; choose Upload after local finalization to request admission.</p>}
   {r.business&&r.admitted&&!r.serverFinalized&&<p role="status">Company finalization is pending. Retry when connected before uploading.</p>}
   {r.error&&<p className="field-error">{r.error}</p>}
   {!Object.keys(r.finals).length&&!state.active&&<div className="actions"><button type="button" className="secondary" disabled={state.busy} onClick={()=>void recorderService.start({id:r.workspaceId,name:r.workspaceName,kind:r.business?'business':'personal'},r.mode,r.quality,entry)}>Resume with new screen permission</button><button type="button" className="secondary" disabled={state.busy} onClick={()=>void recorderService.finishLocal(entry)}>Finish saved samples</button><button type="button" className="text-button" disabled={state.busy} onClick={onFresh}>Start fresh, keep this recording</button></div>}
   {r.phase==='attention'&&Object.keys(r.finals).length>0&&!state.active&&<button type="button" className="secondary" disabled={state.busy} onClick={()=>void recorderService.finishLocal(entry)}>Retry unfinished artifact</button>}
-  {kinds(r.mode).map(kind=>{const output=r.finals[kind];return <section className="recording-output" key={kind} aria-label={label(kind)+' local artifact'}><h3>{label(kind)}</h3>{output?<><p>{stateLabel[output.state]} · {output.frames} samples · {output.duration.toFixed(3)} seconds · {(output.file.bytes/1048576).toFixed(2)} MiB</p>{output.error&&<p role="status">{output.error}</p>}<div className="actions"><button type="button" className="secondary" disabled={state.busy||state.playbackLoading} onClick={()=>void recorderService.playback(entry,kind)}>Play local {label(kind)}</button>{r.business&&r.admitted&&<button type="button" className="secondary" disabled={state.recordsStatus!=='ready'||state.busy||!!state.active} onClick={()=>void recorderService.upload(entry,kind)}>{output.state==='received'?'Check server status':'Upload '+label(kind)}</button>}{output.state==='received'&&<button type="button" className="text-button" disabled={state.busy||state.playbackLoading} onClick={()=>void recorderService.playback(entry,kind,true)}>Play server copy</button>}</div></>:<p className="muted">{r.phase==='capturing'||r.phase==='paused'?'Capturing samples':r.phase==='finalizing'?'Finalizing':'No final video saved. Finish saved samples or retry the unfinished artifact.'}</p>}</section>})}
+  {kinds(r.mode).map(kind=>{const output=r.finals[kind];return <section className="recording-output" key={kind} aria-label={label(kind)+' local artifact'}><h3>{label(kind)}</h3>{output?<><p>{stateLabel[output.state]} · {output.frames} samples · {output.duration.toFixed(3)} seconds · {(output.file.bytes/1048576).toFixed(2)} MiB</p>{output.error&&<p role="status">{output.error}</p>}<div className="actions"><button type="button" className="secondary" disabled={state.busy||state.playbackLoading} onClick={()=>void recorderService.playback(entry,kind)}>Play local {label(kind)}</button>{r.business&&<button type="button" className="secondary" disabled={state.recordsStatus!=='ready'||state.busy} onClick={()=>void recorderService.upload(entry,kind)}>{output.state==='received'?'Check server status':'Upload '+label(kind)}</button>}{output.state==='received'&&<button type="button" className="text-button" disabled={state.busy||state.playbackLoading} onClick={()=>void recorderService.playback(entry,kind,true)}>Play server copy</button>}</div></>:<p className="muted">{r.phase==='capturing'||r.phase==='paused'?'Capturing samples':r.phase==='finalizing'?'Finalizing':'No final video saved. Finish saved samples or retry the unfinished artifact.'}</p>}</section>})}
  </div>
 }
 export function Playback({workspaceId,recordingId}:{workspaceId:string;recordingId?:string}){

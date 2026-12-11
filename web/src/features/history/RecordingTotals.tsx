@@ -11,6 +11,7 @@ export function RecordingTotals({accountId,authority,onExpired}:{accountId:strin
  const key=JSON.stringify([authority,device.records.filter(e=>e.record.business).map(e=>[e.record.id,e.record.serverFinalized])])
  useEffect(()=>{void store.configure(accountId,key);return()=>store.stop()},[store,accountId,key])
  useEffect(()=>{const refresh=()=>{if(document.visibilityState==='visible')void store.refresh()};window.addEventListener('focus',refresh);return()=>window.removeEventListener('focus',refresh)},[store])
+ useEffect(()=>{const refresh=()=>{void store.refresh()};window.addEventListener('screen-track-recordings-changed',refresh);return()=>window.removeEventListener('screen-track-recordings-changed',refresh)},[store,accountId])
  const wait=useRetryDelay(state.error?.retryAt)
  const current=state.accountId===accountId&&state.key===key,localReady=device.accountId===accountId&&device.recordsStatus==='ready'
  const refresh=()=>{void store.refresh();void recorderService.reload()}

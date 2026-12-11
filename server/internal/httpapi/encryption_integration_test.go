@@ -867,6 +867,7 @@ func (f *encryptionFixture) cleanup(t *testing.T) {
 			t.Error("fixture lacks its authorized workspace owner")
 			return
 		}
+		owner.elevate(t, f.issuer)
 		reply, err := owner.request("DELETE", "/api/v1/workspaces/"+v.workspace+"/recordings/"+v.recording+"/media/"+v.artifact, testOrigin, map[string]any{"request_id": testUUID()})
 		if err != nil || (reply.status != 204 && reply.status != 409) {
 			t.Error("encrypted fixture authorized deletion failed")

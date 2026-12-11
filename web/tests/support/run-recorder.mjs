@@ -8,9 +8,9 @@ import {createRequire} from 'node:module'
 import {startApplication} from './application-server.mjs'
 
 const repo=fileURLToPath(new URL('../../../',import.meta.url))
-const available=['integration','lifecycle','management','zoom','shell','ui','browser','runtime','faults','restart','review','live','lease']
+const available=['pilot','assets','delivery','integration','lifecycle','management','zoom','shell','ui','browser','runtime','faults','restart','review','live','lease']
 const roles={OWNER:'screen_track_owner',APP:'screen_track_app',WORKER:'screen_track_media_worker'}
-const help='Usage: node web/tests/support/run-recorder.mjs --suites integration,lifecycle,management,ui,shell,zoom,browser,review,faults,runtime,restart,live,lease --playwright <installed module directory> --browser <installed Chrome/Edge executable>\nOptions: --port 4313 --api-port 4319 --evidence <directory> --timeout-seconds 1200 --headless\n--app-url <existing loopback Vite origin> borrows a dev server for lifecycle ONLY and never stops it. Real API suites integration/live/lease also require --go-image <existing native-probe image> --docker-network <existing PG network>, optional --module-volume <existing module cache> and explicit INTEGRATION_{OWNER,APP,WORKER}_DATABASE_URL for ONE isolated *_test database. Roles must be distinct. Provision a new empty test database yourself; this launcher never resets one.\nNo tool/package/browser downloads. Run npm ci and npm run build in web first. All test helpers are maintained source. Results use controlled streams/issuer and do not prove native permissions or real-provider MFA.'
+const help='Usage: node web/tests/support/run-recorder.mjs --suites assets,integration,lifecycle,management,ui,shell,zoom,browser,review,faults,runtime,restart,live,lease --playwright <installed module directory> --browser <installed Chrome/Edge executable>\nOptions: --port 4313 --api-port 4319 --evidence <directory> --timeout-seconds 1200 --headless\n--app-url <existing loopback app origin> borrows a server for lifecycle/assets/pilot ONLY and never stops it. Real API suites integration/live/lease also require --go-image <existing native-probe image> --docker-network <existing PG network>, optional --module-volume <existing module cache> and explicit INTEGRATION_{OWNER,APP,WORKER}_DATABASE_URL for ONE isolated *_test database. Roles must be distinct. Provision a new empty test database yourself; this launcher never resets one.\nNo tool/package/browser downloads. Run npm ci and npm run build in web first. All test helpers are maintained source. Results use controlled streams/issuer and do not prove native permissions or real-provider MFA.'
 export function parseConfiguration(args,env=process.env){
  const {values}=parseArgs({args,strict:true,allowPositionals:false,options:{help:{type:'boolean'},headless:{type:'boolean'},suites:{type:'string',default:'review,faults,runtime'},port:{type:'string',default:'4313'},'api-port':{type:'string',default:'4319'},playwright:{type:'string'},browser:{type:'string'},evidence:{type:'string'},'timeout-seconds':{type:'string',default:'1200'},'app-url':{type:'string'},'go-image':{type:'string'},'docker-network':{type:'string'},'module-volume':{type:'string'},docker:{type:'string',default:'docker'}}})
  const port=Number(values.port),apiPort=Number(values['api-port']),timeout=Number(values['timeout-seconds'])
@@ -18,7 +18,7 @@ export function parseConfiguration(args,env=process.env){
  if(!Number.isInteger(timeout)||timeout<1||timeout>3600)throw Error('timeout-seconds must be between 1 and 3600')
  const suites=values.suites.split(',')
  if(!suites.length||suites.some(s=>!available.includes(s)))throw Error('Unknown suite; choose '+available.join(','))
- if(values['app-url']){const u=new URL(values['app-url']);if(u.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(u.hostname)||u.username||u.password||u.pathname!=='/'||u.search||u.hash||suites.some(s=>s!=='lifecycle'))throw Error('Only lifecycle may borrow an explicit loopback Vite origin')}
+ if(values['app-url']){const u=new URL(values['app-url']);if(u.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(u.hostname)||u.username||u.password||u.pathname!=='/'||u.search||u.hash||suites.some(s=>!['lifecycle','assets','pilot'].includes(s)))throw Error('Only lifecycle, packaging assets or real-provider pilot may borrow an explicit loopback app origin')}
  return {...values,port,apiPort,suites,timeout,playwright:values.playwright||env.PLAYWRIGHT_MODULE,browser:values.browser||env.SCREEN_TRACK_BROWSER||env.SCREEN_TRACK_CHROME,evidence:resolve(values.evidence||resolve(repo,'tmp/recorder-review/browser-'+Date.now()))}
 }
 export function validateDatabaseURLs(env){
@@ -66,7 +66,7 @@ export async function main(args=process.argv.slice(2)){
  const require=createRequire(import.meta.url)
  if(!require(c.playwright).chromium)throw Error('The configured installed Playwright module must provide chromium')
  await access(resolve(repo,'web/dist/index.html'));await access(resolve(repo,'web/dist/recorder-assets/core/ffmpeg-core.wasm'))
- const real=c.suites.some(s=>['integration','live','lease'].includes(s))
+ const real=c.suites.some(s=>['delivery','integration','live','lease'].includes(s))
  if(real){validateDatabaseURLs(process.env);if(!c['go-image']||!c['docker-network'])throw Error('Real API suites require an existing native-probe --go-image and --docker-network; no image is pulled')}
  await mkdir(c.evidence,{recursive:true})
  let bridge,application,current,stopping=false
