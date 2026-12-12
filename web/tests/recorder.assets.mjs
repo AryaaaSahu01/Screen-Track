@@ -39,6 +39,11 @@ try{
  const head=await context.request.head(origin+'/recorder-assets/core/ffmpeg-core.wasm');assert.equal(head.status(),200);assert.equal(head.headers()['content-type'],'application/wasm')
  const notice=await context.request.get(origin+'/licenses/FFmpeg-core-GPL-2.0.txt');assert.equal(notice.status(),200)
  const ready=await context.request.get(origin+'/ready');assert.equal(ready.status(),200);assert.equal((await ready.json()).status,'ready')
+ assert.equal((await head.body()).length,0)
+ result.paths=[]
+ for(const path of ['/recorder-assets/core/__not-present__.wasm','/api/v1/__not-present__',...(result.csp?['/assets/__not-present__.js','/src/main.tsx','/.env','/@vite/client','/__fixture/session','/api/__preview','/not-a-route']:[])]){
+  const response=await context.request.get(origin+path);result.paths.push({method:'GET',path,status:response.status()});assert.equal(response.status(),404)
+ }
  result.builtGoPolicy=!!result.csp;result.browser=await browser.version()
 }finally{await writeFile(evidenceURL('packaging-assets.json'),JSON.stringify(result,null,2));await context.close();await browser.close()}
 console.log(JSON.stringify({kind:result.kind,outputs:result.outputs,external:result.external,errors:result.errors}))

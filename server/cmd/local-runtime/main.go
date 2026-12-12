@@ -60,6 +60,54 @@ func waitHTTP(ctx context.Context, address string) error {
 		}
 	}
 }
+
+// err is published before done closes. Every waiter can observe completion;
+// none can consume another waiter's notification.
+type supervisedChild struct {
+	command *exec.Cmd
+	done    chan struct{}
+	err     error
+}
+
+func startChild(command *exec.Cmd, onExit context.CancelFunc) (*supervisedChild, error) {
+	if err := command.Start(); err != nil {
+		return nil, err
+	}
+	child := &supervisedChild{command: command, done: make(chan struct{})}
+	go func() {
+		child.err = command.Wait()
+		close(child.done)
+		onExit()
+	}()
+	return child, nil
+}
+func (child *supervisedChild) failure() error {
+	<-child.done
+	if child.err == nil {
+		return errors.New("local API stopped")
+	}
+	return child.err
+}
+func (child *supervisedChild) terminate(grace time.Duration) {
+	select {
+	case <-child.done:
+		return
+	default:
+	}
+	_ = child.command.Process.Signal(syscall.SIGTERM)
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-child.done:
+		return
+	case <-timer.C:
+		_ = child.command.Process.Kill()
+		select {
+		case <-child.done:
+		case <-time.After(time.Second):
+		}
+	}
+}
 func run() error {
 	if os.Getenv("APP_ENV") != "development" || os.Getenv("HTTP_ADDR") != "127.0.0.1:8081" {
 		return errors.New("local-runtime requires the development loopback API configuration")
@@ -75,25 +123,22 @@ func run() error {
 	if err = waitHTTP(startup, issuer.String()+"/.well-known/openid-configuration"); err != nil {
 		return err
 	}
-	child := exec.Command("/app/api")
-	child.Env = apiEnvironment(os.Environ())
-	child.Stdout = os.Stdout
-	child.Stderr = os.Stderr
-	if err = child.Start(); err != nil {
+	command := exec.Command("/app/api")
+	command.Env = apiEnvironment(os.Environ())
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	child, err := startChild(command, cancel)
+	if err != nil {
 		return errors.New("local API could not start")
 	}
-	done := make(chan error, 1)
-	go func() { done <- child.Wait() }()
-	defer func() {
-		_ = child.Process.Signal(syscall.SIGTERM)
-		select {
-		case <-done:
-		case <-time.After(25 * time.Second):
-			_ = child.Process.Kill()
-		}
-	}()
+	defer child.terminate(25 * time.Second)
 	if err = waitHTTP(startup, "http://127.0.0.1:8081/health"); err != nil {
-		return err
+		select {
+		case <-child.done:
+			return child.failure()
+		default:
+			return err
+		}
 	}
 	cancel()
 	target, _ := url.Parse("http://127.0.0.1:8081")
@@ -101,11 +146,8 @@ func run() error {
 	serving := make(chan error, 1)
 	go func() { serving <- server.ListenAndServe() }()
 	select {
-	case err = <-done:
-		if err == nil {
-			err = errors.New("local API stopped")
-		}
-		return err
+	case <-child.done:
+		return child.failure()
 	case err = <-serving:
 		return err
 	case <-ctx.Done():

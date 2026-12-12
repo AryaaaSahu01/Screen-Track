@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {setNativeWindowBounds} from './support/native-window.mjs'
 import {createRequire} from 'node:module'
 import {readFile,writeFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
@@ -55,7 +56,9 @@ await context.route('**/*',async route=>{
  return route.fulfill({status:record?200:404,json:record??{code:'not_found',message:'Controlled unavailable artifact'}})
 })
 await context.addInitScript(()=>{
- window.__sourceGrants=0
+ window.__sourceGrants=0;window.__sampleReads=0
+ const toBlob=HTMLCanvasElement.prototype.toBlob
+ HTMLCanvasElement.prototype.toBlob=function(...args){window.__sampleReads++;return toBlob.apply(this,args)}
  Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{window.__sourceGrants++;const c=document.createElement('canvas');c.width=640;c.height=480;const g=c.getContext('2d');g.fillStyle='#3155a6';g.fillRect(0,0,640,480);window.__source=c.captureStream(5);return window.__source}})
 })
 try{
@@ -112,8 +115,11 @@ try{
  assert.match(await page.getByLabel('Current recording').innerText(),/Personal workspace/)
  assert.equal(await page.evaluate(()=>window.__sourceGrants),1)
  await page.getByRole('button',{name:'Pause',exact:true}).click()
- const paused=await page.getByLabel('Current recording').innerText();await page.waitForTimeout(350)
- assert.equal(await page.getByLabel('Current recording').innerText(),paused)
+ const paused=await page.getByLabel('Current recording').innerText(),sampleReads=await page.evaluate(()=>window.__sampleReads)
+ await page.waitForTimeout(1200)
+ const stillPaused=await page.getByLabel('Current recording').innerText()
+ assert.equal(stillPaused.match(/([0-9.]+) active seconds/)[1],paused.match(/([0-9.]+) active seconds/)[1])
+ assert.match(stillPaused,/^Paused/);assert.equal(await page.evaluate(()=>window.__sampleReads),sampleReads,'No new frame read begins during pause; an already accepted sample may finish committing')
  await page.getByRole('button',{name:'Resume',exact:true}).click();await page.waitForTimeout(1200)
  await page.getByRole('button',{name:'Stop',exact:true}).click()
  assert.equal(await page.evaluate(()=>window.__source.getTracks().every(t=>t.readyState==='ended')),true)
@@ -141,17 +147,19 @@ try{
  const focused=page.getByRole('button',{name:/Previous month/});await focused.focus();await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');assert.equal(await focused.evaluate(e=>e.matches(':focus-visible')),true)
  result.groups.push('late workspace replies fenced and visible keyboard focus')
  // Verify actual headed window geometry before introducing fixed test CSS viewports.
+ result.nativeWindowCheck={status:'NOT_RUN',reason:'Headless mode has no genuine desktop window'}
  if(process.env.RECORDER_HEADLESS!=='1'){
   const cdp=await context.newCDPSession(page),{windowId,bounds}=await cdp.send('Browser.getWindowForTarget')
   result.normalWindows=[]
   try{for(const next of [{windowState:'normal',width:1100,height:800},{windowState:'maximized'},{windowState:'normal',width:1280,height:900}]){
-   await cdp.send('Browser.setWindowBounds',{windowId,bounds:next});await page.waitForTimeout(200)
+   await setNativeWindowBounds(cdp,windowId,next);await page.waitForTimeout(200)
    const m=await page.evaluate(()=>({inner:[innerWidth,innerHeight],outer:[outerWidth,outerHeight],dpr:devicePixelRatio,root:document.getElementById('root').getBoundingClientRect().width,client:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,scale:visualViewport.scale}))
    assert.equal(m.client,m.scroll);assert.ok(Math.abs(m.root-m.client)<=1,'Root fills viewport within subpixel rounding at Windows display scaling');result.normalWindows.push(m)
   }
   await page.screenshot({path:fileURLToPath(evidenceURL('ui-normal-window.png')),fullPage:true})
-  }finally{await cdp.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});await cdp.send('Browser.setWindowBounds',{windowId,bounds});await cdp.detach()}
+  }finally{await setNativeWindowBounds(cdp,windowId,{windowState:'normal'});await setNativeWindowBounds(cdp,windowId,bounds);await cdp.detach()}
  }
+ if(process.env.RECORDER_HEADLESS!=='1')result.nativeWindowCheck={status:'PASS'}
  // One batched render set; fixed-size contexts are owned and closed below.
  for(const theme of ['light','dark'])for(const size of [{width:1366,height:768},{width:1440,height:900},{width:1920,height:1080},{width:760,height:800}]){
   await page.getByLabel('Theme',{exact:true}).selectOption(theme);await page.setViewportSize(size)

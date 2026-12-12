@@ -34,7 +34,10 @@ try{
  const actor=await page.evaluate(async()=>(await fetch('/api/v1/me')).json());assert.equal(actor.email,'member@example.test');result.auth={session:true,elevated:actor.elevated===true}
  await page.getByRole('heading',{name:'Overview',exact:true}).waitFor()
  const workspaces=await page.evaluate(async()=>(await fetch('/api/v1/workspaces')).json());assert.equal(workspaces.items.filter(w=>w.kind==='personal').length,1)
- result.groups.push('actual real Keycloak password/callback/HttpOnly-backed session and exactly one personal workspace; no fixture login')
+ const rejectedOrigin=await context.request.post(origin+'/api/v1/auth/logout',{headers:{Origin:'http://localhost:9'},timeout:10000})
+ assert.equal(rejectedOrigin.status(),403);result.network.push({method:'POST',path:'/api/v1/auth/logout',status:403,controlledWrongOrigin:true})
+ assert.equal(await page.evaluate(async()=>(await fetch('/api/v1/me')).status),200)
+ result.groups.push('actual real Keycloak password/callback/HttpOnly-backed session and exactly one personal workspace; wrong-Origin mutation403 preserves session; no fixture login')
  await page.getByLabel('Mode',{exact:true}).selectOption('both');await page.getByRole('button',{name:'Start recording',exact:true}).click();await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
  const start=Date.now();let maximumHeap=0
  await page.waitForTimeout(12000);await page.getByRole('button',{name:'Pause',exact:true}).click();await page.getByRole('button',{name:'Resume',exact:true}).waitFor()
@@ -53,7 +56,8 @@ try{
  const recordPage=page.url();await context.close();await open();await page.goto(recordPage)
  await page.getByRole('button',{name:'Play local Fast',exact:true}).waitFor();await page.getByRole('button',{name:'Play local Fast',exact:true}).click();result.metrics.reopened=await verifyPlayback(page.getByLabel('Locally decrypted timelapse'))
  result.groups.push('wall-time Both/background/pause, actual WASM/encrypted profile vault, local output playback and reopened same-profile key playback; personal never uploaded')
- await page.getByRole('button',{name:'Sign out',exact:true}).click();const status=await page.evaluate(async()=>(await fetch('/api/v1/me')).status);assert.equal(status,401);result.groups.push('actual backend logout then unauthenticated401')
+ const logoutResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/auth/logout'&&r.request().method()==='POST')
+ await page.getByRole('button',{name:'Sign out',exact:true}).click();assert.equal((await logoutResponse).status(),204);const status=await page.evaluate(async()=>(await fetch('/api/v1/me')).status);assert.equal(status,401);result.groups.push('actual backend logout then unauthenticated401')
  assert.deepEqual(result.errors,[]);result.status='PASS'
 }catch(error){result.status=result.status==='BLOCKED'?'BLOCKED':'FAIL';result.failureClass=error.name;result.failureSummary=String(error.message).split('\n')[0].replace(/https?:\/\/\S+/g,'[URL redacted]');throw Error('Real-provider pilot check did not pass; inspect sanitized result. No credentials or provider URLs are exported.')}
 finally{await writeFile(evidenceURL('real-provider-pilot.json'),JSON.stringify(result,null,2));await context?.close()}

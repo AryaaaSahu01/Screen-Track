@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {setNativeWindowBounds} from './support/native-window.mjs'
 import {createRequire} from 'node:module'
 import {randomBytes} from 'node:crypto'
 import {writeFile} from 'node:fs/promises'
@@ -169,13 +170,17 @@ try{
   await page.waitForFunction(()=>document.getElementById('settings-name')?.value==='Management renamed')
   assert.equal(s.zone,'Asia/Kolkata')
   result.groups.push('owner workspace name/timezone update revalidates the canonical workspace')
+  result.nativeWindowCheck={status:'NOT_RUN',reason:'Headless mode has no genuine desktop window'}
+  if(process.env.RECORDER_HEADLESS!=='1'){
   const cdp=await f.context.newCDPSession(page),{windowId,bounds}=await cdp.send('Browser.getWindowForTarget')
   result.normalWindows=[]
   try{for(const next of [{windowState:'normal',width:1100,height:800},{windowState:'maximized'},{windowState:'normal',width:1280,height:900}]){
-   await cdp.send('Browser.setWindowBounds',{windowId,bounds:next});await page.waitForTimeout(200)
+   await setNativeWindowBounds(cdp,windowId,next);await page.waitForTimeout(200)
    const m=await page.evaluate(()=>({inner:[innerWidth,innerHeight],outer:[outerWidth,outerHeight],dpr:devicePixelRatio,client:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,root:document.getElementById('root').getBoundingClientRect().width}))
    assert.equal(m.client,m.scroll);assert.ok(Math.abs(m.root-m.client)<=1);result.normalWindows.push(m)
-  }}finally{await cdp.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});await cdp.send('Browser.setWindowBounds',{windowId,bounds});await cdp.detach()}
+  }}finally{await setNativeWindowBounds(cdp,windowId,{windowState:'normal'});await setNativeWindowBounds(cdp,windowId,bounds);await cdp.detach()}
+  result.nativeWindowCheck={status:'PASS'}
+  }
   for(const theme of ['light','dark'])for(const size of [{width:1366,height:768},{width:1440,height:900},{width:1920,height:1080},{width:760,height:800}])for(const view of ['People','Settings']){
    await nav(view);await page.locator('#theme-select').selectOption(theme);await page.waitForFunction(theme=>document.documentElement.dataset.theme===theme,theme)
    await page.setViewportSize(size)
