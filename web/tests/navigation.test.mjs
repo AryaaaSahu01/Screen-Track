@@ -22,3 +22,16 @@ test('navigation observes Back/Forward, uses push versus replace, and tears down
  url='http://local.test/';pop();assert.equal(store.getSnapshot().view,'overview');assert.equal(store.getSnapshot().recording,null);assert.ok(changes>=3)
  stop();store.stop();assert.equal(removed,true)
 })
+
+test('signup is an explicit reloadable history route without weakening unknown-page validation',()=>{
+ const parsed=parseRoute(new URL('http://local.test/signup'))
+ assert.equal(parsed.view,'signup');assert.equal(parsed.invalid,null)
+ assert.equal(routeURL(parsed),'/signup')
+ assert.ok(parseRoute(new URL('http://local.test/signup/unknown')).invalid)
+ let href='http://local.test/',pop;const history=[]
+ const store=new NavigationStore({href:()=>href,push:p=>{history.push(p);href=new URL(p,href).href},replace:p=>{href=new URL(p,href).href},listen:fn=>{pop=fn;return()=>{}}})
+ store.start();store.navigate({...store.getSnapshot(),view:'signup'});assert.deepEqual(history,['/signup'])
+ href='http://local.test/';pop();assert.equal(store.getSnapshot().view,'overview')
+ href='http://local.test/signup';pop();assert.equal(store.getSnapshot().view,'signup')
+ store.stop()
+})

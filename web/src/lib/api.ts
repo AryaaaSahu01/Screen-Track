@@ -5,6 +5,7 @@ export type Workspace = {
   owner_id: string; created_at: string; role: Role
 }
 export type WorkspacePage = { items: Workspace[]; next_cursor?: string }
+export type AuthOptions = {email_signup_enabled:boolean;google_signup_enabled:false}
 export type CreateWorkspaceInput = { request_id: string; name: string; time_zone: string }
 export type ErrorKind = 'invalid' | 'unauthenticated' | 'denied' | 'not_found' | 'conflict' | 'rate_limited' | 'service' | 'network' | 'invalid_response'
 
@@ -126,6 +127,17 @@ export function createApi(fetcher: Fetcher = (path, options) => globalThis.fetch
     read: <T>(path:string, decode:(value:unknown)=>T, signal?:AbortSignal) => { if(!new RegExp('^/api/v1/[a-zA-Z0-9_/?=&%-]+$').test(path))throw new ApiError('invalid','Invalid API path.');return perform(path,'GET',signal,decode) },
     head: (path:string, signal?:AbortSignal) => { if(!new RegExp('^/api/v1/[a-zA-Z0-9_/?=&%-]+$').test(path))throw new ApiError('invalid','Invalid API path.');return perform(path,'HEAD',signal,()=>path) },
     mutate: <T>(path:string, method:'POST'|'PUT'|'DELETE', body:unknown, decode:((value:unknown)=>T)|null, signal?:AbortSignal) => {if(!new RegExp('^/api/v1/[a-zA-Z0-9_/-]+$').test(path))throw new ApiError('invalid','Invalid API path.');return perform<T>(path,method,signal,decode,body)},
+    authOptions: (signal?: AbortSignal): Promise<AuthOptions> => perform('/api/v1/auth/options','GET',signal,value=>{
+      const row=object(value)
+      if(typeof row.email_signup_enabled!=='boolean'||row.google_signup_enabled!==false)throw Error('Invalid auth options')
+      return {email_signup_enabled:row.email_signup_enabled,google_signup_enabled:false}
+    }),
+    register: (signal?: AbortSignal) => perform('/api/v1/auth/register','POST',signal,value=>{
+      const authorization_url=text(object(value).authorization_url)
+      const url=new URL(authorization_url)
+      if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw Error('Invalid provider URL')
+      return {authorization_url}
+    },{}),
     me: (signal?: AbortSignal) => perform('/api/v1/me', 'GET', signal, userResponse),
     logout: (signal?: AbortSignal) => perform<void>('/api/v1/auth/logout', 'POST', signal, null),
     stepUp: (signal?: AbortSignal) => perform('/api/v1/auth/step-up', 'POST', signal, value => {

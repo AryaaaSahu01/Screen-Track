@@ -1,10 +1,10 @@
 import {isUUID} from '../lib/api.ts'
 import {validMonth,validDay} from '../features/history/model.ts'
-export type Route={view:'overview'|'recordings'|'people'|'settings'|'join';workspace:string|null;month:string|null;date:string|null;recording:string|null;query:string;invalid:string|null}
+export type Route={view:'overview'|'recordings'|'people'|'settings'|'join'|'signup';workspace:string|null;month:string|null;date:string|null;recording:string|null;query:string;invalid:string|null}
 export function parseRoute(url:URL):Route {
  const p=url.searchParams,workspace=p.get('workspace'),recording=p.get('recording'),date=p.get('date'),month=p.get('month')??date?.slice(0,7)??null
- const invalid=!['/','/recordings','/people','/settings','/join'].includes(url.pathname)?'This page does not exist.':workspace&&!isUUID(workspace)?'Invalid workspace link.':recording&&!isUUID(recording)?'Invalid recording link.':month&&!validMonth(month)?'Invalid month.':date&&(!validDay(date)||date.slice(0,7)!==month)?'Invalid date.':null
- return {view:({ '/recordings':'recordings','/people':'people','/settings':'settings','/join':'join'} as const)[url.pathname as '/recordings']??'overview',workspace:workspace?.toLowerCase()??null,recording:recording?.toLowerCase()??null,month,date,query:(p.get('q')??'').slice(0,200),invalid}
+ const invalid=!['/','/recordings','/people','/settings','/join','/signup'].includes(url.pathname)?'This page does not exist.':workspace&&!isUUID(workspace)?'Invalid workspace link.':recording&&!isUUID(recording)?'Invalid recording link.':month&&!validMonth(month)?'Invalid month.':date&&(!validDay(date)||date.slice(0,7)!==month)?'Invalid date.':null
+ return {view:({ '/recordings':'recordings','/people':'people','/settings':'settings','/join':'join','/signup':'signup'} as const)[url.pathname as '/recordings']??'overview',workspace:workspace?.toLowerCase()??null,recording:recording?.toLowerCase()??null,month,date,query:(p.get('q')??'').slice(0,200),invalid}
 }
 export function routeURL(route:Omit<Route,'invalid'>):string {
  const p=new URLSearchParams()

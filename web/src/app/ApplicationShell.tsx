@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ManagementView,JoinWorkspace } from '../features/management/ManagementView'
 import type { Workspace } from '../lib/api'
+import { Signup } from '../features/session/SignupPage'
 import { ShellController } from './controller'
 import { NavigationStore } from './navigation'
 import { ThemeStore } from './theme'
@@ -36,6 +37,7 @@ export function ApplicationShell() {
   const workspaces = useSyncExternalStore(controller.workspaces.subscribe, controller.workspaces.getSnapshot)
   useEffect(()=>{
     if(session.status!=='signed_in')return
+    if(route.view==='signup'){navigation.navigate({...route,view:'overview'},true);return}
     const account=session.user.id
     if(previousAccount.current&&previousAccount.current!==account){
       previousAccount.current=account;requestedWorkspace.current='';navigation.navigate({...navigation.getSnapshot(),workspace:null,recording:null,date:null,month:null,query:'',invalid:null},true);return
@@ -139,6 +141,7 @@ export function ApplicationShell() {
     await controller.workspaces.select(workspace.id)
     navigation.navigate({...navigation.getSnapshot(),view:'overview',workspace:workspace.id,recording:null,date:null,month:null,query:'',invalid:null})
   }
+  const workspaceRoute=route.view==='signup'?{...route,view:'overview' as const}:route
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
@@ -153,11 +156,12 @@ export function ApplicationShell() {
       {!online&&<p className="connectivity-hint" role="status">This browser reports no connection. Local recording is available; server availability is checked separately.</p>}
       {session.status !== 'signed_in' ? <main id="main-content" className="session-main" tabIndex={-1}>
         {session.status === 'checking' ? <div className="session-card"><LoadingFeedback>{session.operation === 'logout' ? 'Signing out…' : 'Checking your session…'}</LoadingFeedback></div>
-          : session.status === 'signed_out' ? <section className="session-card" aria-labelledby="sign-in-heading">
-            <h1 id="sign-in-heading">Your workspaces, ready when you are.</h1>
+          : session.status === 'signed_out' ? route.view==='signup'?<Signup />:<section className="session-card" aria-labelledby="sign-in-heading">
+            <h1 id="sign-in-heading" ref={heading} tabIndex={-1}>Your workspaces, ready when you are.</h1>
             <p className="muted">Sign in to open your workspaces and choose a screen to preview.</p>
             {session.reason !== 'initial' && <p role="status">{session.reason === 'expired' ? 'Your session has expired. Sign in to continue.' : 'You have signed out.'}</p>}
             <button type="button" onClick={() => controller.session.login()}>Sign in</button>
+            <p><a href="/signup" onClick={event=>{if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigation.navigate({...route,view:'signup',workspace:null,recording:null,date:null,month:null,query:'',invalid:null})}}}>Create account</a></p>
             <p className="session-footnote">Recordings are encrypted on this device. Personal recordings stay local; company uploads require authorization.</p>
           </section> : <section className="session-card" aria-labelledby="service-heading">
             <h1 id="service-heading">{session.operation === 'logout' ? 'Sign-out could not be confirmed' : 'We couldn’t check your session'}</h1>
@@ -168,17 +172,17 @@ export function ApplicationShell() {
       </main> : <>
         {session.actionError && <div className="account-feedback"><ErrorNotice error={session.actionError} onRetry={stepUp} pending={stepUpPending} retryLabel="Retry identity confirmation" /></div>}
         <div className="workspace-layout">
-          <WorkspaceNavigation state={workspaces} store={controller.workspaces} onStepUp={stepUp} stepUpPending={stepUpPending} route={route} navigation={navigation} theme={theme} preference={themeState.preference}/>
+          <WorkspaceNavigation state={workspaces} store={controller.workspaces} onStepUp={stepUp} stepUpPending={stepUpPending} route={workspaceRoute} navigation={navigation} theme={theme} preference={themeState.preference}/>
           <main id="main-content" className="workspace-content" tabIndex={-1}>
             {workspaces.notice && <p className="feedback success-notice" role="status">{workspaces.notice}</p>}
             {workspaces.creation.view ? <CreateWorkspace state={workspaces.creation} store={controller.workspaces} onStepUp={stepUp} stepUpPending={stepUpPending} onCancel={() => { controller.workspaces.closeCreate(); document.getElementById('workspace-select')?.focus() }} />
               : route.invalid ? <section className="content-state"><h1 ref={heading} tabIndex={-1}>Page unavailable</h1><p>{route.invalid}</p><button type="button" onClick={()=>navigation.navigate({...route,view:'overview',workspace:null,recording:null,date:null,month:null,query:'',invalid:null})}>Open overview</button></section>
-              : route.view==='join'?<JoinWorkspace key={session.user.id} onAccepted={joined} onExpired={expire} onCancel={()=>{navigation.navigate({...route,view:'overview'});setTimeout(()=>document.getElementById('workspace-select')?.focus(),0)}}/>
+              : workspaceRoute.view==='join'?<JoinWorkspace key={session.user.id} onAccepted={joined} onExpired={expire} onCancel={()=>{navigation.navigate({...route,view:'overview'});setTimeout(()=>document.getElementById('workspace-select')?.focus(),0)}}/>
               : selection.status === 'ready'&&(!route.workspace||route.workspace===selection.workspace.id) ? <>
-                {!route.recording&&<div className="content-heading workspace-heading"><div><h1 ref={heading} tabIndex={-1}>{route.view.charAt(0).toUpperCase()+route.view.slice(1)}</h1><p className="muted">{selection.workspace.name} · {selection.workspace.kind==='personal'?'Personal workspace':'Business workspace'} · {selection.workspace.time_zone}</p></div><span className="role-badge">{selection.workspace.role}</span></div>}
+                {!route.recording&&<div className="content-heading workspace-heading"><div><h1 ref={heading} tabIndex={-1}>{workspaceRoute.view.charAt(0).toUpperCase()+workspaceRoute.view.slice(1)}</h1><p className="muted">{selection.workspace.name} · {selection.workspace.kind==='personal'?'Personal workspace':'Business workspace'} · {selection.workspace.time_zone}</p></div><span className="role-badge">{selection.workspace.role}</span></div>}
                 {(route.view!=='overview'||route.recording)&&recording.error&&<p className="field-error" role="alert">{recording.error}</p>}
-                {route.view==='people'||route.view==='settings'?<ManagementView key={session.user.id+':'+selection.workspace.id+':'+selection.workspace.role+':'+route.view} user={session.user} workspace={selection.workspace} view={route.view} onExpired={expire} onStepUp={stepUp} onChanged={refreshManagement} onGone={leaveManagement} theme={theme} preference={themeState.preference}/>:<RecordingHistory key={session.user.id+':'+selection.workspace.id} accountId={session.user.id} workspace={selection.workspace} route={route} navigation={navigation} onExpired={expire}>
-                  {route.view==='overview'&&<><RecordingTotals accountId={session.user.id} authority={selection.workspace.role} onExpired={expire}/><RecorderPanel workspace={selection.workspace} onStepUp={stepUp} elevated={session.user.elevated}><CapturePreview key={session.user.id+':'+selection.workspace.id} onPhaseChange={onPreviewPhase} recordingStream={recording.stream}/></RecorderPanel></>}
+                {workspaceRoute.view==='people'||workspaceRoute.view==='settings'?<ManagementView key={session.user.id+':'+selection.workspace.id+':'+selection.workspace.role+':'+route.view} user={session.user} workspace={selection.workspace} view={workspaceRoute.view} onExpired={expire} onStepUp={stepUp} onChanged={refreshManagement} onGone={leaveManagement} theme={theme} preference={themeState.preference}/>:<RecordingHistory key={session.user.id+':'+selection.workspace.id} accountId={session.user.id} workspace={selection.workspace} route={workspaceRoute} navigation={navigation} onExpired={expire}>
+                  {workspaceRoute.view==='overview'&&<><RecordingTotals accountId={session.user.id} authority={selection.workspace.role} onExpired={expire}/><RecorderPanel workspace={selection.workspace} onStepUp={stepUp} elevated={session.user.elevated}><CapturePreview key={session.user.id+':'+selection.workspace.id} onPhaseChange={onPreviewPhase} recordingStream={recording.stream}/></RecorderPanel></>}
                 </RecordingHistory>}
               </> : selection.status === 'ready'||selection.status === 'loading' ? <LoadingFeedback>Opening workspace…</LoadingFeedback>
                 : selection.status === 'error' ? <section className="content-state"><h1 ref={heading} tabIndex={-1}>{selection.error.status === 403 ? 'Workspace access denied' : selection.error.status === 404 ? 'Workspace unavailable' : 'Couldn’t open workspace'}</h1><ErrorNotice error={selection.error} onRetry={() => void controller.workspaces.select(selection.id)} onStepUp={stepUp} pending={stepUpPending} /><p className="muted">Choose another workspace or refresh your workspace list.</p></section>

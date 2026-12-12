@@ -79,3 +79,41 @@ func TestIncompleteBuildRejected(t *testing.T) {
 		t.Fatal("empty/source root accepted")
 	}
 }
+
+func TestSignupPublicPage(t *testing.T) {
+	h, err := Open(publicFixture(t), http.NotFoundHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	for _, method := range []string{"GET", "HEAD"} {
+		t.Run(method, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(method, "/signup?source=entry", nil))
+			if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
+				t.Fatalf("signup is not a public HTML page: status=%d", w.Code)
+			}
+			if method == "HEAD" && w.Body.Len() != 0 {
+				t.Fatal("HEAD returned a body")
+			}
+			if method == "GET" && !strings.Contains(w.Body.String(), "Screen-Track") {
+				t.Fatal("missing app entry")
+			}
+			if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Security-Policy") != Policy || w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Referrer-Policy") != "no-referrer" {
+				t.Fatal("signup weakened the public security policy")
+			}
+		})
+	}
+	for _, path := range []string{"/signup/unknown", "/signup.tsx", "/src/signup.tsx", "/media/signup", "/signup/.env"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("unexpected fallback %s: %d", path, w.Code)
+		}
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/signup", nil))
+	if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "GET, HEAD" {
+		t.Fatal("signup accepted a mutation")
+	}
+}

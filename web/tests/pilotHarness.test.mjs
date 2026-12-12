@@ -15,3 +15,10 @@ test('readiness and provider suites reject a standalone static host and keep hel
   assert.equal(parseConfiguration(['--help','--suites',suite]).help,true)
  }
 })
+
+test('signup UI may use an owned test host or borrow a loopback built/dev host without changing ownership',()=>{
+ assert.deepEqual(parseConfiguration(['--suites','signup']).suites,['signup'])
+ assert.equal(parseConfiguration(['--suites','signup','--app-url','http://localhost:8080']).suites[0],'signup')
+ assert.throws(()=>parseConfiguration(['--suites','signup','--app-url','https://foreign.invalid']))
+ assert.throws(()=>parseConfiguration(['--suites','signup,live','--app-url','http://localhost:8080']))
+})

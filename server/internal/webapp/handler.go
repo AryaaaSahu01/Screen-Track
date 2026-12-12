@@ -53,7 +53,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	name := ""
 	switch p {
-	case "/", "/recordings", "/people", "/settings", "/join":
+	case "/", "/recordings", "/people", "/settings", "/join", "/signup":
 		name = "index.html"
 	default:
 		candidate := strings.TrimPrefix(p, "/")

@@ -109,3 +109,41 @@ test('a late response body cannot turn a timed-out request into success', async 
   response.text = () => new Promise(resolve => setTimeout(() => resolve(JSON.stringify(user)), 15))
   await assert.rejects(createApi(async () => response, { timeoutMs: 5 }).me(), error => error.code === 'timeout')
 })
+
+test('signup uses typed options and exact empty registration body with same-origin credentials', async () => {
+ const {createApi}=await load(),calls=[]
+ const options={email_signup_enabled:true,google_signup_enabled:false}
+ const target='https://identity.example.test/authorize?state=public-fixture'
+ const api=createApi(async(path,init)=>{calls.push({path,init});return json(path.endsWith('/options')?options:{authorization_url:target})})
+ assert.deepEqual(await api.authOptions(),options)
+ assert.deepEqual(await api.register(),{authorization_url:target})
+ assert.equal(calls[0].path,'/api/v1/auth/options');assert.equal(calls[0].init.method,'GET')
+ assert.equal(calls[1].path,'/api/v1/auth/register');assert.equal(calls[1].init.method,'POST')
+ assert.deepEqual(JSON.parse(calls[1].init.body),{})
+ for(const {init} of calls){assert.equal(init.credentials,'same-origin');assert.equal(init.cache,'no-store');assert.equal(init.redirect,'error')}
+ assert.equal(new Headers(calls[1].init.headers).get('Content-Type'),'application/json')
+})
+test('signup rejects malformed availability and unsafe or missing provider redirects',async()=>{
+ const {createApi}=await load()
+ for(const payload of [{},{email_signup_enabled:'yes',google_signup_enabled:false},{email_signup_enabled:true,google_signup_enabled:true},[],null]){
+  await assert.rejects(createApi(async()=>json(payload)).authOptions(),e=>e.kind==='invalid_response')
+ }
+ assert.deepEqual(await createApi(async()=>json({email_signup_enabled:false,google_signup_enabled:false})).authOptions(),{email_signup_enabled:false,google_signup_enabled:false})
+ for(const value of [null,{}, {authorization_url:false}, {authorization_url:'javascript:alert(1)'},{authorization_url:'//identity.example.test/auth'},{authorization_url:'https://user:password@identity.example.test/auth'}]){
+  await assert.rejects(createApi(async()=>json(value)).register(),e=>e.kind==='invalid_response')
+ }
+ await assert.rejects(createApi(async()=>new Response('<html>proxy</html>',{headers:{'Content-Type':'text/html'}})).authOptions(),e=>e.kind==='invalid_response')
+})
+test('signup preserves unavailable problems and rate-limit retry deadlines',async()=>{
+ const {createApi}=await load(),now=10000
+ for(const status of [503,429]){
+  const api=createApi(async()=>json({code:status===503?'signup_unavailable':'rate_limited',message:'Try later',request_id:'signup-fixture'},status,{'Retry-After':'5'}),{now:()=>now})
+  await assert.rejects(api.register(),e=>e.status===status&&e.code===(status===503?'signup_unavailable':'rate_limited')&&e.retryAt===15000&&e.requestId==='signup-fixture')
+ }
+})
+test('signup cancellation reaches transport and rejects a late registration acknowledgement',async()=>{
+ const {createApi}=await load(),abort=new AbortController();let finish,signal
+ const api=createApi((_path,init)=>{signal=init.signal;return new Promise(r=>{finish=r})})
+ const pending=api.register(abort.signal);abort.abort();finish(json({authorization_url:'https://identity.example.test/auth'}))
+ await assert.rejects(pending,e=>e.name==='AbortError');assert.equal(signal.aborted,true)
+})
