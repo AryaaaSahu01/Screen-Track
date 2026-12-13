@@ -90,7 +90,15 @@ func (s *Server) beginFlow(r *http.Request, prior []byte) (response, error) {
 	return response{status: 303, headers: header}, nil
 }
 
-func (s *Server) callback(r *http.Request) (response, error) {
+func (s *Server) callback(r *http.Request) (result response, failure error) {
+	defer func() {
+		if signInRecoveryDocument(r, failure) {
+			headers := make(http.Header)
+			headers.Set("Location", s.cfg.Origin+"/?account_error=interrupted")
+			result = response{status: http.StatusSeeOther, headers: headers}
+			failure = nil
+		}
+	}()
 	ctx := r.Context()
 	if err := s.consumeRate(ctx, limit{"callback", 40, 10 * time.Minute}, s.peer(r)); err != nil {
 		return response{}, err

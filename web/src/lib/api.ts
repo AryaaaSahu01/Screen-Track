@@ -64,7 +64,7 @@ function retryTime(raw: string | null, now: number): number | null {
 const cancelled = () => new DOMException('Request cancelled', 'AbortError')
 export const isCancelled = (error: unknown) => error instanceof Error && error.name === 'AbortError'
 export function asApiError(error: unknown): ApiError {
-  return error instanceof ApiError ? error : new ApiError('network', 'Screen-Track could not be reached. Try again.')
+  return error instanceof ApiError ? error : new ApiError('network', 'Track My Screen could not be reached. Try again.')
 }
 
 type Fetcher = (path: string, options: RequestInit) => Promise<Response>
@@ -82,7 +82,7 @@ export function createApi(fetcher: Fetcher = (path, options) => globalThis.fetch
         headers: body ? { Accept: 'application/json', 'Content-Type': 'application/json' } : { Accept: 'application/json' },
         ...(body ? { body: JSON.stringify(body) } : {}) })
       if (signal?.aborted) throw cancelled()
-      if (timedOut) throw new ApiError('network', 'Screen-Track took too long to respond. Try again.', { code: 'timeout' })
+      if (timedOut) throw new ApiError('network', 'Track My Screen took too long to respond. Try again.', { code: 'timeout' })
       if (!decode && response.status === 204) return undefined as T
       let payload: unknown
       if (response.headers.get('Content-Type')?.includes('application/json')) {
@@ -91,7 +91,7 @@ export function createApi(fetcher: Fetcher = (path, options) => globalThis.fetch
         }
       }
       if (signal?.aborted) throw cancelled()
-      if (timedOut) throw new ApiError('network', 'Screen-Track took too long to respond. Try again.', { code: 'timeout' })
+      if (timedOut) throw new ApiError('network', 'Track My Screen took too long to respond. Try again.', { code: 'timeout' })
       if (!response.ok) {
         const details = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {}
         const status = response.status
@@ -101,22 +101,22 @@ export function createApi(fetcher: Fetcher = (path, options) => globalThis.fetch
           unauthenticated: 'Your session has expired. Sign in to continue.', denied: 'Your permissions do not allow this action.',
           not_found: 'This workspace is no longer available.', conflict: 'This request conflicts with an existing resource.',
           rate_limited: 'Too many requests. Please wait before trying again.', service: 'Screen-Track is temporarily unavailable. Try again.',
-          invalid: 'Check your input and try again.', network: 'Screen-Track could not be reached. Try again.', invalid_response: 'Screen-Track returned an unexpected response. Try again.',
+          invalid: 'Check your input and try again.', network: 'Track My Screen could not be reached. Try again.', invalid_response: 'Track My Screen returned an unexpected response. Try again.',
         }
         const message = status < 500 && typeof details.message === 'string' && details.message.length <= 500 ? details.message : messages[kind]
         const code = typeof details.code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(details.code) ? details.code : kind
         const requestId = typeof details.request_id === 'string' && /^[\w-]{1,96}$/.test(details.request_id) ? details.request_id : null
         throw new ApiError(kind, message, { status, code, requestId, retryAt: retryTime(response.headers.get('Retry-After'), now()) })
       }
-      if (!decode) throw new ApiError('invalid_response', 'Screen-Track returned an unexpected response. Try again.', { status: response.status })
+      if (!decode) throw new ApiError('invalid_response', 'Track My Screen returned an unexpected response. Try again.', { status: response.status })
       try { return decode(payload) } catch {
-        throw new ApiError('invalid_response', 'Screen-Track returned an unexpected response. Try again.', { status: response.status })
+        throw new ApiError('invalid_response', 'Track My Screen returned an unexpected response. Try again.', { status: response.status })
       }
     } catch (error) {
       if (signal?.aborted) throw cancelled()
-      if (timedOut) throw new ApiError('network', 'Screen-Track took too long to respond. Try again.', { code: 'timeout' })
+      if (timedOut) throw new ApiError('network', 'Track My Screen took too long to respond. Try again.', { code: 'timeout' })
       if (error instanceof ApiError) throw error
-      throw new ApiError('network', 'Screen-Track could not be reached. Try again.')
+      throw new ApiError('network', 'Track My Screen could not be reached. Try again.')
     } finally {
       clearTimeout(timer)
       signal?.removeEventListener('abort', abort)

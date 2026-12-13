@@ -1,0 +1,7 @@
+/* Keep Keycloak 26.8.2 keycloak.v2's exact dark geometry and native forms.
+   Shared account assets/fonts are generated from the application source. */
+.login-pf { color-scheme:dark; }
+.login-pf .pf-v5-c-login { min-height:100svh; }
+.account-return { margin:24px 0 0;font-size:14px;line-height:21px; }
+.account-return a { color:#73bcf7;text-underline-offset:3px; }
+@media(prefers-reduced-motion:reduce){.login-pf *, .login-pf *::before,.login-pf *::after{animation:none;transition:none;scroll-behavior:auto;}}

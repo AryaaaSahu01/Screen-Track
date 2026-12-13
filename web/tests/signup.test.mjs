@@ -2,6 +2,24 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {ApiError} from '../src/lib/api.ts'
 const enabled={email_signup_enabled:true,google_signup_enabled:false}
+
+test('registration404 revokes stale enabled capability until an explicit successful recheck',async()=>{
+ let posts=0,checks=0
+ const {store}=await setup({authOptions:async()=>{checks++;return enabled},register:async()=>{posts++;throw new ApiError('not_found','Missing',{status:404})}})
+ await store.load();await store.register()
+ assert.equal(store.getSnapshot().status,'unavailable')
+ assert.equal(store.getSnapshot().options,null)
+ await store.register();assert.equal(posts,1)
+ await store.load();assert.equal(checks,2);assert.equal(store.getSnapshot().status,'ready')
+ await store.register();assert.equal(posts,2)
+})
+test('missing capability is calm unavailable while transport failure remains an actionable error',async()=>{
+ const missing=await setup({authOptions:async()=>{throw new ApiError('not_found','Missing',{status:404})}})
+ await missing.store.load();assert.equal(missing.store.getSnapshot().status,'unavailable')
+ const offline=await setup({authOptions:async()=>{throw new ApiError('network','Check your connection.')}})
+ await offline.store.load();assert.equal(offline.store.getSnapshot().status,'error')
+})
+
 const url='https://identity.example.test/authorize?state=public-fixture'
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}}
 async function setup(overrides={},options={}){

@@ -184,7 +184,7 @@ export class WorkspaceStore {
       if (!this.state.list.items.some(row => row.id === id)) throw new ApiError('not_found', 'Choose a workspace from your current list.', { status: 404 })
       const workspace = await this.api.workspace(id, request.signal)
       if (scope !== this.scope || version !== this.detailVersion) return
-      if (workspace.id !== id) throw new ApiError('invalid_response', 'Screen-Track returned an unexpected workspace. Refresh to try again.')
+      if (workspace.id !== id) throw new ApiError('invalid_response', 'Track My Screen returned an unexpected workspace. Refresh to try again.')
       this.publish({ ...this.state, list: { ...this.state.list, items: this.state.list.items.map(row => row.id === id ? workspace : row) }, selection: { status: 'ready', workspace, focus } })
       writeStored(this.options.storage, selectionKey(account), id)
     } catch (cause) {

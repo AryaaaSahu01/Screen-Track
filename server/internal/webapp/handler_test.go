@@ -73,6 +73,34 @@ func TestPublicBoundary(t *testing.T) {
 		}
 	}
 }
+func TestAccountFonts(t *testing.T) {
+	dir := publicFixture(t)
+	if err := os.WriteFile(filepath.Join(dir, "assets", "account.woff2"), []byte("font fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := Open(dir, http.NotFoundHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	for _, method := range []string{"GET", "HEAD"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, "/assets/account.woff2", nil))
+		if w.Code != 200 || w.Header().Get("Content-Type") != "font/woff2" || w.Header().Get("Content-Security-Policy") != Policy {
+			t.Fatal("public account font must use unchanged CSP and font MIME", w.Code)
+		}
+		if method == "HEAD" && w.Body.Len() != 0 {
+			t.Fatal("HEAD font body")
+		}
+	}
+	for _, path := range []string{"/private/account.woff2", "/account.woff2", "/assets/../account.woff2"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 404 {
+			t.Fatal("font widened static boundary", path)
+		}
+	}
+}
 func TestIncompleteBuildRejected(t *testing.T) {
 	if h, err := Open(t.TempDir(), http.NotFoundHandler()); err == nil {
 		h.Close()
@@ -80,6 +108,27 @@ func TestIncompleteBuildRejected(t *testing.T) {
 	}
 }
 
+func TestAccountPresentationAsset(t *testing.T) {
+	dir := publicFixture(t)
+	if err := os.WriteFile(filepath.Join(dir, "account-theme.js"), []byte("/* presentation only */"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := Open(dir, http.NotFoundHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	for _, method := range []string{"GET", "HEAD"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, "/account-theme.js", nil))
+		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") || w.Header().Get("Content-Security-Policy") != Policy {
+			t.Fatal("presentation asset must be served with unchanged CSP")
+		}
+		if method == "HEAD" && w.Body.Len() != 0 {
+			t.Fatal("HEAD body")
+		}
+	}
+}
 func TestSignupPublicPage(t *testing.T) {
 	h, err := Open(publicFixture(t), http.NotFoundHandler())
 	if err != nil {

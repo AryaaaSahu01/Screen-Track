@@ -68,11 +68,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		ext := path.Ext(candidate)
-		allowed := (strings.HasPrefix(candidate, "assets/") || strings.HasPrefix(candidate, "recorder-assets/")) && (ext == ".js" || ext == ".css" || ext == ".wasm" || ext == ".svg" || ext == ".png" || ext == ".txt")
+		allowed := (strings.HasPrefix(candidate, "assets/") || strings.HasPrefix(candidate, "recorder-assets/")) && (ext == ".js" || ext == ".css" || ext == ".wasm" || ext == ".svg" || ext == ".png" || ext == ".woff2" || ext == ".txt")
 		if strings.HasPrefix(candidate, "licenses/") && ext == ".txt" {
 			allowed = true
 		}
-		if candidate == "favicon.svg" {
+		if candidate == "favicon.svg" || candidate == "account-theme.js" {
 			allowed = true
 		}
 		if !allowed {
@@ -96,7 +96,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cache-Control", "no-store")
-	if mime := map[string]string{".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8"}[path.Ext(name)]; mime != "" {
+	if mime := map[string]string{".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}[path.Ext(name)]; mime != "" {
 		w.Header().Set("Content-Type", mime)
 	}
 	http.ServeContent(w, r, name, st.ModTime(), f)

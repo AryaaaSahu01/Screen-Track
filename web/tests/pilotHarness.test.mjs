@@ -9,7 +9,7 @@ test('packaging suite may borrow the actual loopback app without fixture/server 
 })
 
 test('readiness and provider suites reject a standalone static host and keep help usable',()=>{
- for(const suite of ['assets','pilot','assets,pilot']){
+ for(const suite of ['assets','pilot','assets,pilot','account-provider','auth-design']){
   assert.throws(()=>parseConfiguration(['--suites',suite]),/require.*--app-url/)
   assert.equal(parseConfiguration(['--suites',suite,'--app-url','http://localhost:8080']).suites.length,suite.split(',').length)
   assert.equal(parseConfiguration(['--help','--suites',suite]).help,true)

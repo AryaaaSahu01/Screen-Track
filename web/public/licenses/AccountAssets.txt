@@ -1,0 +1,17 @@
+Account assets: unmodified resources from the already-installed Keycloak 26.8.2 image.
+
+Background: theme/keycloak.v2/login/resources/img/keycloak-bg-darken.svg
+Keycloak is Apache-2.0 licensed; see Keycloak.txt.
+Fonts: theme/keycloak/common/resources/vendor/patternfly-v5/assets/fonts/
+Red Hat Text and Display: SIL OFL 1.1; see RedHatFont.txt.
+Font Awesome Free solid icon font: SIL OFL 1.1; see FontAwesome.txt.
+Upstream license URLs:
+https://github.com/RedHatOfficial/RedHatFont/blob/master/OFL.txt
+https://github.com/FortAwesome/Font-Awesome/blob/5.15.4/LICENSE.txt
+
+SHA-256 (source bytes, copied without modification):
+f419ad7a4477f36ce73c74a23dce784150ca38fa5075a8e06109709cbb716903  fa-solid-900.woff2
+05beaa5a70a28d5ed5091413179938af4df02a7ae4b6c631da3512cb8c25b5c2  keycloak-bg-darken.svg
+e54c221f93f7f9f05434c7a81b638d320e8c3470edb8a6c9b385b5360c730360  RedHatDisplay-Medium.woff2
+bbdd3ef762d9e8f87686065bb2c660f40023d6b8df7c66db4b12ab8bfd6a2f8e  RedHatText-Medium.woff2
+0f10b77caf67092278533e5ac5456dc12d341259d21711101eb732e49f89ddb0  RedHatText-Regular.woff2

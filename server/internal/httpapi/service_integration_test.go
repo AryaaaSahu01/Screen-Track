@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -127,6 +128,28 @@ func TestBusinessAPI(t *testing.T) {
 	badStep := owner.hit(t, "POST", "/api/v1/auth/step-up", nil).expect(t, 200).object(t)
 	callback := p.authorize(t, badStep["authorization_url"].(string), owner.subject, owner.email, map[string]any{"acr": "password"})
 	owner.hit(t, "GET", callback, nil).expect(t, 401)
+
+	// Browser document failure is a fixed presentation redirect, never a session grant.
+	// JSON callers above still receive401; the original actor/session survives failed MFA.
+	doc, err := http.NewRequest("GET", api.URL+callback+"&return_to=https://untrusted.invalid/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Header.Set("Sec-Fetch-Mode", "navigate")
+	doc.Header.Set("Sec-Fetch-Dest", "document")
+	doc.Header.Set("Accept", "text/html")
+	rejected, err := owner.client.Do(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejected.Body.Close()
+	if rejected.StatusCode != 303 || rejected.Header.Get("Location") != testOrigin+"/?account_error=interrupted" || len(rejected.Header.Values("Set-Cookie")) != 0 {
+		t.Fatal("document recovery changed authentication or return authority")
+	}
+	if owner.session() != previousSession || owner.hit(t, "GET", "/api/v1/me", nil).expect(t, 200).object(t)["id"] != owner.id {
+		t.Fatal("failed MFA presentation replaced the actor")
+	}
+
 	owner.elevate(t, p)
 	if owner.session() == previousSession {
 		t.Fatal("step-up failed to rotate the session")

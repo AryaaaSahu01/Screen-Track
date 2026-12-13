@@ -33,6 +33,7 @@ Screen-Track single-host real-provider pilot (Windows PowerShell):
   ./server/scripts/pilot.ps1 -Action status
   ./server/scripts/pilot.ps1 -Action stop     # stop only this Compose project, retain volumes
   ./server/scripts/pilot.ps1 -Action build
+  ./server/scripts/apply-pilot-theme.ps1 -AdminConfig /existing/operator/kcadm.config # select theme on RETAINED realm; existing admin only
   ./server/scripts/pilot.ps1 -Action dev      # API in dev-origin mode + foreground Vite; Ctrl+C stops Vite
 Built app http://localhost:8080; real new pilot Keycloak http://localhost:8280.
 Credentials are in already-ignored server/.env.pilot. Init never overwrites them.

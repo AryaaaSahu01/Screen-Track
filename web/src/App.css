@@ -221,9 +221,5 @@ h3 { font-size:1rem; font-weight:600; margin:0; line-height:1.4; }
 .recording-totals strong { font-weight:600; font-variant-numeric:tabular-nums; }
 
 /* Account entry inherits the existing session card and theme tokens. */
-.signup-card h1 { font-size: 1.75rem; }
-.signup-methods { display: grid; gap: 12px; }
-.signup-methods > button { width: 100%; }
-.signup-methods .loading-state { padding: 0; }
 .signup-note, .signup-signin { font-size: .875rem; }
 .signup-signin { padding-top: 20px; border-top: 1px solid var(--separator); }

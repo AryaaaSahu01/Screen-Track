@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { ManagementView,JoinWorkspace } from '../features/management/ManagementView'
 import type { Workspace } from '../lib/api'
 import { Signup } from '../features/session/SignupPage'
+import {AuthLayout} from '../features/session/AuthLayout'
+import {Brand} from '../components/Brand'
 import { ShellController } from './controller'
 import { NavigationStore } from './navigation'
 import { ThemeStore } from './theme'
@@ -18,9 +20,7 @@ import { recorderService } from '../features/recorder/service'
 import '../features/recorder/recorder.css'
 import { useRetryDelay } from '../lib/useRetryDelay'
 
-function Brand() {
-  return <div className="brand" translate="no"><svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="4" width="22" height="16" rx="3" /><path d="M10 25h8M14 20v5m-5-13 3 3 7-7" /></svg><span>Screen-Track</span></div>
-}
+
 
 export function ApplicationShell() {
   const [controller] = useState(() => new ShellController())
@@ -29,6 +29,8 @@ export function ApplicationShell() {
   const route = useSyncExternalStore(navigation.subscribe,navigation.getSnapshot)
   const themeState = useSyncExternalStore(theme.subscribe,theme.getSnapshot)
   const [online,setOnline] = useState(()=>navigator.onLine)
+  const [authInterrupted,setAuthInterrupted]=useState(()=>new URL(window.location.href).searchParams.get('account_error')==='interrupted')
+  useEffect(()=>{const url=new URL(window.location.href);if(url.searchParams.has('account_error')){url.searchParams.delete('account_error');window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash)}},[])
   const previousAccount = useRef<string|null>(null),createdHandled=useRef(false),requestedWorkspace=useRef('')
   const expire=useCallback(()=>controller.session.expire(),[controller])
   useEffect(()=>{document.documentElement.dataset.theme=themeState.resolved},[themeState.resolved])
@@ -145,31 +147,31 @@ export function ApplicationShell() {
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <header className="app-header"><Brand />
+      {session.status==='signed_in'&&<header className="app-header"><Brand />
         {session.status === 'signed_in' && <div className="account-controls">
           <div className="account-identity"><span className="account-name">{session.user.display_name || session.user.email}</span><span className="muted account-email">{session.user.email}</span></div>
           {session.user.elevated ? <span className="session-label">Identity confirmed</span> : <button type="button" className="text-button" disabled={stepUpPending || stepUpWait > 0} onClick={stepUp}>{stepUpPending ? 'Opening sign-in…' : 'Confirm identity'}</button>}
           <button type="button" className="secondary" onClick={() => { void recorderService.stop().then(() => controller.session.logout()) }}>Sign out</button>
         </div>}
-      </header>
+      </header>}
       <ActiveRecording />
-      {!online&&<p className="connectivity-hint" role="status">This browser reports no connection. Local recording is available; server availability is checked separately.</p>}
-      {session.status !== 'signed_in' ? <main id="main-content" className="session-main" tabIndex={-1}>
+      {session.status==='signed_in'&&!online&&<p className="connectivity-hint" role="status">This browser reports no connection. Local recording is available; server availability is checked separately.</p>}
+      {session.status !== 'signed_in' ? <AuthLayout>
+        {authInterrupted&&<p className="account-recovery" role="status">Sign-in could not be completed. Choose Sign in to try again when you’re ready.</p>}
         {session.status === 'checking' ? <div className="session-card"><LoadingFeedback>{session.operation === 'logout' ? 'Signing out…' : 'Checking your session…'}</LoadingFeedback></div>
-          : session.status === 'signed_out' ? route.view==='signup'?<Signup />:<section className="session-card" aria-labelledby="sign-in-heading">
-            <h1 id="sign-in-heading" ref={heading} tabIndex={-1}>Your workspaces, ready when you are.</h1>
-            <p className="muted">Sign in to open your workspaces and choose a screen to preview.</p>
+          : session.status === 'signed_out' ? route.view==='signup'?<Signup onBack={()=>navigation.navigate({...route,view:'overview'})}/>:<section className="session-card" aria-labelledby="sign-in-heading">
+            <h1 id="sign-in-heading" ref={heading} tabIndex={-1}>Sign in to your account</h1>
             {session.reason !== 'initial' && <p role="status">{session.reason === 'expired' ? 'Your session has expired. Sign in to continue.' : 'You have signed out.'}</p>}
             <button type="button" onClick={() => controller.session.login()}>Sign in</button>
             <p><a href="/signup" onClick={event=>{if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigation.navigate({...route,view:'signup',workspace:null,recording:null,date:null,month:null,query:'',invalid:null})}}}>Create account</a></p>
-            <p className="session-footnote">Recordings are encrypted on this device. Personal recordings stay local; company uploads require authorization.</p>
           </section> : <section className="session-card" aria-labelledby="service-heading">
             <h1 id="service-heading">{session.operation === 'logout' ? 'Sign-out could not be confirmed' : 'We couldn’t check your session'}</h1>
             <p className="muted">{session.operation === 'logout' ? 'Your workspace has been cleared from this screen. Retry to confirm that your session has ended.' : 'Check your connection and try again. Your account has not been signed out.'}</p>
             <ErrorNotice error={session.error} onRetry={() => void (session.operation === 'logout' ? controller.session.logout() : controller.session.restore())} retryLabel={session.operation === 'logout' ? 'Retry sign out' : 'Check session again'} />
             {session.operation === 'logout' && <button type="button" className="text-button" onClick={() => void controller.session.restore()}>Check session instead</button>}
           </section>}
-      </main> : <>
+      </AuthLayout> : <>
+        {authInterrupted&&<div className="account-feedback"><p role="status">Identity confirmation could not be completed. Your existing account is unchanged.</p><button type="button" className="text-button" onClick={()=>setAuthInterrupted(false)}>Dismiss</button></div>}
         {session.actionError && <div className="account-feedback"><ErrorNotice error={session.actionError} onRetry={stepUp} pending={stepUpPending} retryLabel="Retry identity confirmation" /></div>}
         <div className="workspace-layout">
           <WorkspaceNavigation state={workspaces} store={controller.workspaces} onStepUp={stepUp} stepUpPending={stepUpPending} route={workspaceRoute} navigation={navigation} theme={theme} preference={themeState.preference}/>

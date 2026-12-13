@@ -1,3 +1,4 @@
+import {accountNavigationURL} from '../../lib/accountNavigation.ts'
 import { asApiError } from '../../lib/api.ts'
 import type { ApiError, ScreenTrackApi, User } from '../../lib/api.ts'
 
@@ -35,7 +36,7 @@ export class SessionStore {
     this.request = new AbortController()
     return { version: ++this.version, signal: this.request.signal }
   }
-  private navigate(url: string) { (this.options.navigate ?? (target => window.location.assign(target)))(url) }
+  private navigate(url: string) { (this.options.navigate ?? (target => window.location.assign(accountNavigationURL(target))))(url) }
 
   async restore(): Promise<void> {
     if (this.state.status === 'checking' && this.state.operation === 'logout') return

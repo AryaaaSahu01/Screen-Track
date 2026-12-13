@@ -1,4 +1,5 @@
 import {ApiError,asApiError} from '../../lib/api.ts'
+import {accountNavigationURL} from '../../lib/accountNavigation.ts'
 import type {AuthOptions,ScreenTrackApi} from '../../lib/api.ts'
 
 export type SignupState = {
@@ -16,7 +17,7 @@ export class SignupStore {
  private navigate:(url:string)=>void
  private now:()=>number
  constructor(api:Pick<ScreenTrackApi,'authOptions'|'register'>,options:{navigate?:(url:string)=>void;now?:()=>number}={}){
-  this.api=api;this.navigate=options.navigate??(url=>window.location.assign(url));this.now=options.now??Date.now
+  this.api=api;this.navigate=options.navigate??(url=>window.location.assign(accountNavigationURL(url)));this.now=options.now??Date.now
  }
  getSnapshot=():SignupState=>this.state
  subscribe=(fn:()=>void)=>{this.listeners.add(fn);return()=>{this.listeners.delete(fn)}}
@@ -35,7 +36,7 @@ export class SignupStore {
   try{
    const options=await this.api.authOptions(signal)
    if(this.current(version))this.publish({status:options.email_signup_enabled?'ready':'unavailable',options,error:null,operation:'options'})
-  }catch(cause){if(this.current(version))this.publish({status:'error',options:null,error:this.problem(cause),operation:'options'})}
+  }catch(cause){if(this.current(version)){const error=this.problem(cause);this.publish({status:error.status===404||error.code==='signup_unavailable'?'unavailable':'error',options:null,error,operation:'options'})}}
   finally{if(this.current(version))this.request=null}
  }
  async register():Promise<void>{
@@ -50,7 +51,8 @@ export class SignupStore {
   }catch(cause){
    if(this.current(version)){
     const error=this.problem(cause)
-    this.publish({...this.state,status:error.code==='signup_unavailable'?'unavailable':'error',error})
+    const unavailable=error.status===404||error.code==='signup_unavailable'
+    this.publish({...this.state,status:unavailable?'unavailable':'error',options:unavailable?null:this.state.options,error})
    }
   }finally{if(this.current(version))this.request=null}
  }

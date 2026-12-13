@@ -24,7 +24,7 @@ async function fixture(config={}){
   if(u.origin===new URL(provider).origin){state.providerDocuments+=request.isNavigationRequest()?1:0;return route.fulfill({contentType:'text/html',body:'<!doctype html><h1>Controlled provider navigation</h1>'})}
   if(u.origin!==origin){result.external.push(u.origin);return route.abort()}
   const json=(body,status=200,headers={})=>route.fulfill({status,json:body,headers:{'Cache-Control':'no-store',...headers}})
-  if(path==='/api/v1/me')return state.user?json(state.user):json({code:'unauthenticated',message:'Sign in to continue.'},401)
+  if(path==='/api/v1/me'){if(state.sessionGate)await state.sessionGate.promise;return state.sessionStatus===503?json({code:'unavailable',message:'Service unavailable'},503):state.user?json(state.user):json({code:'unauthenticated',message:'Sign in to continue.'},401)}
   if(path==='/api/v1/auth/options'){
    state.optionsCalls++
    if(state.optionsGate)await state.optionsGate.promise
@@ -49,93 +49,60 @@ async function fixture(config={}){
  return {context,page,state,async close(){state.optionsGate?.resolve();state.registrationGate?.resolve();await context.close();contexts.delete(context)}}
 }
 async function signup(f){await f.page.goto(origin+'/signup');await f.page.getByRole('heading',{name:'Create your account',exact:true}).waitFor()}
-const email=page=>page.getByRole('button',{name:'Continue with email',exact:true})
-async function ready(f){await signup(f);await email(f.page).waitFor();await f.page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Continue with email')?.disabled)}
 try{
  let f=await fixture()
  try{
   await f.page.goto(origin);await f.page.getByRole('button',{name:'Sign in',exact:true}).waitFor()
-  assert.equal(await f.page.getByRole('link',{name:'Create account',exact:true}).count(),1,'Signed-out screen must expose Create account')
+  assert.equal(await f.page.locator('.app-header').count(),0)
+  assert.equal(await f.page.getByLabel('Account appearance',{exact:true}).count(),0)
   await f.page.getByRole('link',{name:'Create account',exact:true}).click()
   await f.page.getByRole('heading',{name:'Create your account',exact:true}).waitFor()
   assert.equal(new URL(f.page.url()).pathname,'/signup')
-  assert.equal(await f.page.getByRole('button',{name:'Continue with Google',exact:true}).isDisabled(),true)
-  assert.equal(await f.page.getByText('Google signup is not available yet.',{exact:true}).isVisible(),true)
-  assert.equal(await f.page.locator('input').count(),0,'Credentials remain provider-owned')
   await f.page.goBack();await f.page.getByRole('button',{name:'Sign in',exact:true}).waitFor()
   await f.page.goForward();await f.page.getByRole('heading',{name:'Create your account',exact:true}).waitFor()
   await f.page.reload();await f.page.getByRole('heading',{name:'Create your account',exact:true}).waitFor()
-  result.groups.push('signed-out entry, explicit signup reload and Back/Forward without React credential forms')
+  await f.page.getByRole('link',{name:'Back to sign in',exact:true}).click();await f.page.getByRole('button',{name:'Sign in',exact:true}).waitFor()
+  result.groups.push('direct signup, reload, same-document Create account, Back/Forward and safe Back to sign in')
  }finally{await f.close()}
 
- const optionGate=deferred();f=await fixture({optionsGate:optionGate})
- try{await signup(f);assert.equal(await email(f.page).isDisabled(),true);optionGate.resolve();await f.page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Continue with email')?.disabled);result.groups.push('loading availability is authoritative before email can be submitted')}
- finally{await f.close()}
-
- for(const config of [{options:{...enabled,email_signup_enabled:false}},{options:{email_signup_enabled:'yes',google_signup_enabled:false}},{options:{...enabled,google_signup_enabled:true}},{optionsHTML:true},{optionsStatus:503,options:{code:'signup_unavailable',message:'Controlled unavailable'}}]){
+ for(const config of [{},{optionsStatus:404},{optionsStatus:503},{optionsHTML:true},{options:{email_signup_enabled:false,google_signup_enabled:false}}]){
   f=await fixture(config)
   try{
    await signup(f)
-   if(config.options?.email_signup_enabled===false)await f.page.getByText('Email signup is not available right now. You can still sign in.',{exact:true}).waitFor()
-   else await f.page.getByRole('alert').waitFor()
-   assert.equal(await email(f.page).isDisabled(),true);assert.equal(await f.page.getByRole('button',{name:'Continue with Google',exact:true}).isDisabled(),true)
-   assert.equal(await f.page.getByRole('link',{name:'Sign in',exact:true}).getAttribute('href'),'/api/v1/auth/login')
-   assert.equal(f.state.posts.length,0)
+   const inputs=f.page.locator('#registration-preview input')
+   assert.equal(await inputs.count(),6)
+   assert.equal(await inputs.evaluateAll(nodes=>nodes.every(n=>n.disabled&&!n.name&&!n.value)),true)
+   assert.equal(await f.page.getByRole('button',{name:'Sign Up',exact:true}).isDisabled(),true)
+   assert.equal(await f.page.getByRole('status').count(),1)
+   assert.equal(await f.page.getByRole('button',{name:'Continue with email',exact:true}).count(),0)
+   assert.equal(await f.page.getByLabel('Account appearance',{exact:true}).count(),0)
+   assert.equal(await f.page.locator('#registration-preview').evaluate(form=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))),false)
+   assert.equal(f.state.posts.length,0);assert.equal(f.state.optionsCalls,0)
+   await f.page.getByRole('link',{name:'Sign in',exact:true}).click()
+   await f.page.getByRole('heading',{name:'Controlled sign in navigation',exact:true}).waitFor()
+   assert.equal(f.state.loginDocuments,1)
+   result.groups.push('inert provider-theme registration preview cannot collect/submit; existing sign in is full-document')
   }finally{await f.close()}
  }
- result.groups.push('disabled/malformed/unavailable options never enable email or Google and keep sign-in available')
 
- const gate=deferred();f=await fixture({registrationGate:gate})
+ const gate=deferred();f=await fixture({sessionGate:gate})
  try{
-  await ready(f);await email(f.page).click()
-  await f.page.getByRole('button',{name:'Opening email signup…',exact:true}).waitFor()
-  assert.equal(await f.page.getByRole('button',{name:'Opening email signup…',exact:true}).isDisabled(),true)
-  await f.page.getByRole('button',{name:'Opening email signup…',exact:true}).dispatchEvent('click')
-  assert.equal(f.state.posts.length,1)
-  const announcement=f.page.getByRole('status').filter({hasText:'Opening secure account creation…'})
-  assert.equal(await announcement.evaluate(e=>e.closest('[aria-busy="true"]')===null),true,'Pending announcement must not be suppressed by a busy ancestor')
-  await f.page.getByRole('button',{name:'Cancel',exact:true}).click()
-  gate.resolve();await email(f.page).waitFor();assert.equal(f.state.providerDocuments,0)
-  f.state.registrationGate=null;await email(f.page).click();await f.page.getByRole('heading',{name:'Controlled provider navigation',exact:true}).waitFor()
-  assert.equal(f.state.providerDocuments,1);assert.equal(f.state.posts.length,2)
-  assert.deepEqual(f.state.posts.map(x=>x.body),[{},{}]);assert.ok(f.state.posts.every(x=>x.method==='POST'))
-  result.groups.push('duplicate email clicks, cancellation and deliberate retry with full-document server-URL navigation')
- }finally{await f.close()}
-
- f=await fixture({registrationStatus:503,registrationBody:{code:'signup_unavailable',message:'Controlled unavailable'}})
- try{
-  await ready(f);await email(f.page).click();await f.page.getByRole('alert').waitFor()
-  assert.equal(await email(f.page).isDisabled(),true);assert.equal(f.state.providerDocuments,0)
-  await f.page.getByRole('link',{name:'Sign in',exact:true}).click();await f.page.getByRole('heading',{name:'Controlled sign in navigation',exact:true}).waitFor()
-  assert.equal(f.state.loginDocuments,1)
-  result.groups.push('signup_unavailable has no false account/email success and preserves full-browser sign-in')
- }finally{await f.close()}
-
- f=await fixture({registrationStatus:429,registrationBody:{code:'rate_limited',message:'Wait before trying again'}})
- try{
-  await ready(f);await email(f.page).click();await f.page.getByRole('alert').waitFor();assert.equal(await email(f.page).isDisabled(),true)
-  await f.page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Continue with email')?.disabled)
-  assert.equal(f.state.posts.length,1,'Retry deadline must not automatically resubmit')
-  f.state.registrationStatus=200;f.state.registrationBody={authorization_url:provider};await email(f.page).click()
-  await f.page.getByRole('heading',{name:'Controlled provider navigation',exact:true}).waitFor()
-  assert.equal(f.state.posts.length,2);result.groups.push('429 Retry-After countdown and explicit retry without automatic registration')
- }finally{await f.close()}
-
- f=await fixture({registrationBody:{authorization_url:'javascript:alert(1)'}})
- try{
-  await ready(f);await email(f.page).click();await f.page.getByRole('alert').waitFor()
-  assert.equal(f.state.providerDocuments,0);assert.equal(new URL(f.page.url()).pathname,'/signup')
-  result.groups.push('malformed provider response is recoverable and never executed')
- }finally{await f.close()}
-
- const restoreGate=deferred();f=await fixture({registrationGate:restoreGate})
- try{
-  await ready(f);await email(f.page).click();await f.page.getByRole('button',{name:'Cancel',exact:true}).waitFor()
+  await f.page.goto(origin+'/signup');await f.page.getByText('Checking your session…',{exact:true}).waitFor()
+  assert.equal(await f.page.locator('.auth-layout').count(),1)
+  gate.resolve();await f.page.getByRole('heading',{name:'Create your account',exact:true}).waitFor()
   f.state.user=actor;await f.page.evaluate(()=>window.dispatchEvent(new Event('focus')))
   await f.page.getByRole('heading',{name:'Start a session',exact:true}).waitFor()
-  restoreGate.resolve();assert.equal(f.state.providerDocuments,0)
-  assert.equal(new URL(f.page.url()).pathname,'/');assert.equal(await f.page.locator('.account-email').textContent(),actor.email)
-  result.groups.push('session restoration cancels/fences signup and returns to the authorized workspace')
+  assert.equal(new URL(f.page.url()).pathname,'/');assert.equal(f.state.posts.length,0)
+  result.groups.push('shared checking shell; restored session leaves preview without changing actor')
+ }finally{gate.resolve();await f.close()}
+
+ f=await fixture({sessionStatus:503})
+ try{
+  await f.page.goto(origin+'/signup');await f.page.getByRole('heading',{name:'We couldn’t check your session',exact:true}).waitFor()
+  assert.equal(await f.page.locator('.auth-layout').count(),1)
+  f.state.sessionStatus=200;await f.page.getByRole('button',{name:'Check session again',exact:true}).click()
+  await f.page.getByRole('heading',{name:'Create your account',exact:true}).waitFor()
+  result.groups.push('recoverable service error uses the same shell and deliberate safe retry')
  }finally{await f.close()}
 
  f=await fixture({user:actor})
