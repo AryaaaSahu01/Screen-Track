@@ -11,6 +11,35 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const applyProviderLogout = `-- name: ApplyProviderLogout :one
+SELECT screen_track.apply_provider_logout($1::text,$2::text,$3::text,$4::text,$5::bigint,$6::bytea,$7::bigint)::boolean AS applied
+`
+
+type ApplyProviderLogoutParams struct {
+	Issuer      string `json:"issuer"`
+	ClientID    string `json:"client_id"`
+	Subject     string `json:"subject"`
+	ProviderSid string `json:"provider_sid"`
+	IssuedUnix  int64  `json:"issued_unix"`
+	JtiHash     []byte `json:"jti_hash"`
+	ExpiresUnix int64  `json:"expires_unix"`
+}
+
+func (q *Queries) ApplyProviderLogout(ctx context.Context, arg ApplyProviderLogoutParams) (bool, error) {
+	row := q.db.QueryRow(ctx, applyProviderLogout,
+		arg.Issuer,
+		arg.ClientID,
+		arg.Subject,
+		arg.ProviderSid,
+		arg.IssuedUnix,
+		arg.JtiHash,
+		arg.ExpiresUnix,
+	)
+	var applied bool
+	err := row.Scan(&applied)
+	return applied, err
+}
+
 const bindSession = `-- name: BindSession :one
 SELECT id::uuid, email::text, display_name::text, elevated::boolean
 FROM screen_track.bind_session($1::bytea) AS a
@@ -64,6 +93,41 @@ func (q *Queries) ConsumeRateLimit(ctx context.Context, arg ConsumeRateLimitPara
 	return i, err
 }
 
+const issueProviderSession = `-- name: IssueProviderSession :one
+SELECT screen_track.issue_provider_session($1::uuid,$2::bytea,$3::bytea,$4::integer,$5::integer,$6::text,$7::text,$8::text,$9::text,$10::bigint)::timestamptz AS expires_at
+`
+
+type IssueProviderSessionParams struct {
+	AccountID       pgtype.UUID `json:"account_id"`
+	TokenHash       []byte      `json:"token_hash"`
+	PriorHash       []byte      `json:"prior_hash"`
+	TtlSeconds      int32       `json:"ttl_seconds"`
+	ElevatedSeconds int32       `json:"elevated_seconds"`
+	Issuer          string      `json:"issuer"`
+	ClientID        string      `json:"client_id"`
+	Subject         string      `json:"subject"`
+	ProviderSid     string      `json:"provider_sid"`
+	IssuedUnix      int64       `json:"issued_unix"`
+}
+
+func (q *Queries) IssueProviderSession(ctx context.Context, arg IssueProviderSessionParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, issueProviderSession,
+		arg.AccountID,
+		arg.TokenHash,
+		arg.PriorHash,
+		arg.TtlSeconds,
+		arg.ElevatedSeconds,
+		arg.Issuer,
+		arg.ClientID,
+		arg.Subject,
+		arg.ProviderSid,
+		arg.IssuedUnix,
+	)
+	var expires_at pgtype.Timestamptz
+	err := row.Scan(&expires_at)
+	return expires_at, err
+}
+
 const issueSession = `-- name: IssueSession :one
 SELECT screen_track.issue_session($1::uuid, $2::bytea, $3::bytea,
     $4::integer, $5::integer)::timestamptz AS expires_at
@@ -88,6 +152,29 @@ func (q *Queries) IssueSession(ctx context.Context, arg IssueSessionParams) (pgt
 	var expires_at pgtype.Timestamptz
 	err := row.Scan(&expires_at)
 	return expires_at, err
+}
+
+const prepareProviderSession = `-- name: PrepareProviderSession :exec
+SELECT screen_track.prepare_provider_session($1::text,$2::text,$3::text,$4::text,$5::bigint)
+`
+
+type PrepareProviderSessionParams struct {
+	Issuer      string `json:"issuer"`
+	ClientID    string `json:"client_id"`
+	Subject     string `json:"subject"`
+	ProviderSid string `json:"provider_sid"`
+	IssuedUnix  int64  `json:"issued_unix"`
+}
+
+func (q *Queries) PrepareProviderSession(ctx context.Context, arg PrepareProviderSessionParams) error {
+	_, err := q.db.Exec(ctx, prepareProviderSession,
+		arg.Issuer,
+		arg.ClientID,
+		arg.Subject,
+		arg.ProviderSid,
+		arg.IssuedUnix,
+	)
+	return err
 }
 
 const provisionAccount = `-- name: ProvisionAccount :one

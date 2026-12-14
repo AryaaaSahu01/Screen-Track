@@ -114,7 +114,7 @@ func (p *testIssuer) authorize(t *testing.T, authorizationURL, subject, email st
 	now := time.Now()
 	claims := map[string]any{
 		"iss": p.server.URL, "aud": testClientID, "sub": subject, "email": email,
-		"name": subject, "email_verified": true, "nonce": query.Get("nonce"),
+		"name": subject, "sid": "test-session-" + subject, "email_verified": true, "nonce": query.Get("nonce"),
 		"iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "auth_time": now.Unix(),
 	}
 	if query.Get("acr_values") == testACR {

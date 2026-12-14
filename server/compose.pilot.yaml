@@ -62,7 +62,10 @@ services:
       OIDC_CLIENT_ID: screen-track-local
       OIDC_CLIENT_SECRET: ${PILOT_OIDC_SECRET:?initialize pilot first}
       OIDC_STEP_UP_ACR: '2'
-      OIDC_ALLOWED_EMAIL_DOMAINS: example.test
+      OIDC_ALLOWED_EMAIL_DOMAINS: ${PILOT_ALLOWED_EMAIL_DOMAINS:-}
+      EMAIL_SIGNUP_ENABLED: ${EMAIL_SIGNUP_ENABLED:-false}
+      GOOGLE_AUTH_ENABLED: ${GOOGLE_AUTH_ENABLED:-false}
+      OIDC_GOOGLE_BROKER_ALIAS: ${OIDC_GOOGLE_BROKER_ALIAS:-google}
       MEDIA_ROOT: /media/private
       MEDIA_ADOPT_LEGACY_ROOT: 'false'
     ports:

@@ -71,6 +71,9 @@ func (s *Server) stepUp(r *http.Request) (response, error) {
 }
 
 func (s *Server) beginFlow(r *http.Request, prior []byte) (response, error) {
+	return s.beginMethodFlow(r, prior, identity.SignIn, prior != nil)
+}
+func (s *Server) beginMethodFlow(r *http.Request, prior []byte, method identity.FlowMethod, jsonResult bool) (response, error) {
 	state, browser := identity.NewToken(), identity.NewToken()
 	verifier, nonce := identity.FlowSecrets(state, browser)
 	err := s.db.Queries.PutLoginFlow(r.Context(), db.PutLoginFlowParams{
@@ -80,10 +83,10 @@ func (s *Server) beginFlow(r *http.Request, prior []byte) (response, error) {
 	if err != nil {
 		return response{}, err
 	}
-	location := s.provider.AuthorizationURL(state, verifier, nonce, prior != nil)
+	location := s.provider.AuthorizationURL(state, verifier, nonce, prior != nil, method)
 	header := make(http.Header)
 	header.Add("Set-Cookie", s.cookie("screen_track_flow", browser, flowTTL))
-	if prior != nil {
+	if jsonResult {
 		return response{status: 200, headers: header, body: map[string]string{"authorization_url": location}}, nil
 	}
 	header.Set("Location", location)
@@ -141,6 +144,10 @@ func (s *Server) callback(r *http.Request) (result response, failure error) {
 		elevatedSeconds = int32(elevatedTTL.Seconds())
 	}
 	err = s.db.Transaction(ctx, func(q *db.Queries) error {
+		// Lock provider generation before account/session rows to serialize logout.
+		if err := q.PrepareProviderSession(ctx, db.PrepareProviderSessionParams{Issuer: profile.Issuer, ClientID: s.cfg.OIDCClientID, Subject: profile.Subject, ProviderSid: profile.ProviderSessionID, IssuedUnix: profile.ProviderIssuedAt.Unix()}); err != nil {
+			return err
+		}
 		var account db.SessionActorRow
 		if isStepUp {
 			var err error
@@ -164,9 +171,10 @@ func (s *Server) callback(r *http.Request) (result response, failure error) {
 		if isStepUp && account.ID != id {
 			return identity.ErrVerification
 		}
-		_, err = q.IssueSession(ctx, db.IssueSessionParams{
+		_, err = q.IssueProviderSession(ctx, db.IssueProviderSessionParams{
 			AccountID: id, TokenHash: identity.HashToken(next), PriorHash: prior,
 			TtlSeconds: int32(s.cfg.SessionTTL.Seconds()), ElevatedSeconds: elevatedSeconds,
+			Issuer: profile.Issuer, ClientID: s.cfg.OIDCClientID, Subject: profile.Subject, ProviderSid: profile.ProviderSessionID, IssuedUnix: profile.ProviderIssuedAt.Unix(),
 		})
 		return err
 	})

@@ -1,3 +1,4 @@
+import {installControlledFolder,prepareRecordingFolder} from './support/controlled-folder.mjs'
 import {browserExecutable,evidenceURL,origin,ownBrowser} from './support/browser-configuration.mjs'
 import {chooseWorkspace,openLatest,overview} from './support/ui-navigation.mjs'
 import {verifyPlayback} from './support/playback.mjs'
@@ -11,7 +12,7 @@ const page=await context.newPage();page.setDefaultTimeout(20000)
 const result={controlledIssuer:true,controlledSource:true,realGoPostgreSQLRiver:true,groups:[],network:[],errors:[],expectedHTTP:[]}
 page.on('pageerror',e=>result.errors.push(e.message));page.on('console',m=>{if(m.type()==='error'){if(/Failed to load resource|Failed to fetch|ERR_INTERNET_DISCONNECTED/.test(m.text()))result.expectedHTTP.push(m.text());else result.errors.push(m.text())}})
 page.on('response',r=>result.network.push({method:r.request().method(),path:new URL(r.url()).pathname,status:r.status()}))
-await context.addInitScript(()=>{
+await installControlledFolder(context);await context.addInitScript(()=>{
  document.addEventListener('click',event=>{if(event.target.closest('button')?.textContent.trim()==='Stop')window.__deliveryStopClick=performance.now()},true)
  Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{const c=document.createElement('canvas');c.width=640;c.height=360;c.getContext('2d').fillRect(0,0,640,360);const s=c.captureStream(5);for(const track of s.getTracks()){const stop=track.stop.bind(track);track.stop=()=>{window.__deliveryStoppedAt=performance.now();stop()}}window.__deliverySource=s;return s}})
 })
@@ -22,7 +23,7 @@ try{
  result.golden=await page.evaluate(async v=>{const bytes=Uint8Array.from(v.transcript_hex.match(/../g),s=>parseInt(s,16)),sig=Uint8Array.from(atob(v.signature.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0)),key=await crypto.subtle.importKey('jwk',v.public_key,'Ed25519',false,['verify']);const valid=await crypto.subtle.verify('Ed25519',key,sig,bytes);bytes[bytes.length-1]^=1;return {valid,tamperRejected:!await crypto.subtle.verify('Ed25519',key,sig,bytes)}},vector)
  assert.deepEqual(result.golden,{valid:true,tamperRejected:true})
  await page.getByRole('button',{name:'Enable encrypted uploads',exact:true}).click()
- await page.getByLabel('Mode',{exact:true}).selectOption('both');await page.getByRole('button',{name:'Start recording',exact:true}).click();await page.getByRole('button',{name:'Pause',exact:true}).waitFor();await page.waitForTimeout(2200)
+ await page.getByLabel('Mode',{exact:true}).selectOption('both');await prepareRecordingFolder(page);await page.getByRole('button',{name:'Start recording',exact:true}).click();await page.getByRole('button',{name:'Pause',exact:true}).waitFor();await page.waitForTimeout(2200)
  const recordPath=result.network.find(r=>r.path.endsWith('/capture')).path.slice(0,-8),recordId=recordPath.split('/').at(-1)
  assert.equal(result.network.some(r=>r.path.includes('/uploads')||r.path.includes('/encrypted-uploads')),false)
  await context.setOffline(true);await page.getByRole('button',{name:'Stop',exact:true}).click();await openLatest(page,{recordingId:recordId});await page.getByRole('button',{name:'Play local Fast',exact:true}).waitFor();await page.getByRole('button',{name:'Play local Screenshots',exact:true}).waitFor()
@@ -44,7 +45,7 @@ try{
  await page.route('**/chunks/*',async route=>{requested();await gate;await route.continue().catch(()=>{})})
  await page.unroute('**/api/v1/**',unavailable);await page.getByRole('button',{name:'Check session again',exact:true}).click();await entered
  result.groups.push('offline reload and same-account restoration automatically resume persisted company queue without another Upload instruction')
- await overview(page);await page.getByRole('button',{name:'Start recording',exact:true}).click();await page.getByRole('button',{name:'Pause',exact:true}).waitFor();await page.getByRole('button',{name:'Pause',exact:true}).click();await page.getByRole('button',{name:'Resume',exact:true}).click()
+ await overview(page);await prepareRecordingFolder(page);await page.getByRole('button',{name:'Start recording',exact:true}).click();await page.getByRole('button',{name:'Pause',exact:true}).waitFor();await page.getByRole('button',{name:'Pause',exact:true}).click();await page.getByRole('button',{name:'Resume',exact:true}).click()
  const other=await context.newPage();await other.goto(origin);await other.getByRole('heading',{name:'Overview',exact:true}).waitFor()
  const started=Date.now();await page.getByRole('button',{name:'Stop',exact:true}).click();await page.waitForFunction(()=>window.__deliverySource.getTracks().every(t=>t.readyState==='ended'))
  result.browserActionMS=Date.now()-started;result.controlStopMS=await page.evaluate(()=>window.__deliveryStoppedAt-window.__deliveryStopClick);assert.ok(result.controlStopMS>=0&&result.controlStopMS<500)

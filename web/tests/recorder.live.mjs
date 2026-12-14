@@ -1,3 +1,4 @@
+import {installControlledFolder,prepareRecordingFolder} from './support/controlled-folder.mjs'
 import {openLatest,overview,chooseWorkspace} from './support/ui-navigation.mjs'
 import {verifyPlayback} from './support/playback.mjs'
 import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
@@ -14,7 +15,7 @@ const page=await context.newPage();page.setDefaultTimeout(15000)
 page.on('pageerror',e=>result.errors.push(e.message))
 page.on('console',m=>{if(m.type()==='error'){if(m.text().startsWith('Failed to load resource: the server responded with a status of 401')||m.text().startsWith('Failed to load resource: the server responded with a status of 404')&&result.network.some(r=>r.status===404&&r.path.endsWith('/encryption')))result.expectedHTTP.push(m.text());else result.errors.push(m.text())}})
 page.on('response',r=>result.network.push({method:r.request().method(),path:new URL(r.url()).pathname,status:r.status()}))
-await context.addInitScript(()=>{
+await installControlledFolder(context);await context.addInitScript(()=>{
  const originalFetch=window.fetch.bind(window);window.__captureAttempts=[];window.__chunkAttempts=[];let lostCapture=false,lostChunk=false
  window.fetch=async(input,init)=>{const url=String(input),response=await originalFetch(input,init);if(init?.method==='PUT'&&url.endsWith('/capture')){window.__captureAttempts.push({path:url,...JSON.parse(init.body)});if(response.ok&&!lostCapture&&!window.__skipAck){lostCapture=true;throw new TypeError('Controlled capture acknowledgement loss')}}if(init?.method==='PUT'&&url.includes('/chunks/')){window.__chunkAttempts.push({path:url,id:init.headers['X-Upload-Request-ID']});if(response.ok&&window.__holdUpload){window.__resumeReady=true;return new Promise(()=>{})}if(response.ok&&!lostChunk&&!window.__skipAck){lostChunk=true;throw new TypeError('Controlled chunk acknowledgement loss')}}return response}
  Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{const c=document.createElement('canvas');c.width=640;c.height=360;const g=c.getContext('2d');g.fillStyle='#3155a6';g.fillRect(0,0,640,360);const source=c.captureStream(5);window.__activeSource=source;return source}})})
@@ -24,7 +25,7 @@ try{
  await page.getByRole('button',{name:'Enable encrypted uploads',exact:true}).click()
  await page.getByRole('button',{name:'Start recording',exact:true}).waitFor({state:'visible'})
  await page.getByLabel('Mode',{exact:true}).selectOption('both')
- await page.getByRole('button',{name:'Start recording',exact:true}).click()
+ await prepareRecordingFolder(page);await page.getByRole('button',{name:'Start recording',exact:true}).click()
  await openLatest(page)
  await page.getByRole('button',{name:'Resume with new screen permission',exact:true}).waitFor()
  await page.getByRole('button',{name:'Resume with new screen permission',exact:true}).click()
@@ -99,7 +100,7 @@ try{
  await page.evaluate(()=>{window.__skipAck=true})
  // Stalled playback uses production service/UI against a real previously uploaded copy.
  await overview(page)
- await page.getByRole('button',{name:'Start recording',exact:true}).click()
+ await prepareRecordingFolder(page);await page.getByRole('button',{name:'Start recording',exact:true}).click()
  await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
  await openLatest(page)
  let releasePlayback,playbackRequested
@@ -124,7 +125,7 @@ try{
  await page.getByRole('button',{name:'Start recording',exact:true}).waitFor({state:'visible'})
  result.groups.push('rendered Pause/Stop remain usable during stalled real-server playback; Stop promptly ends capture and cancels playback')
  await page.evaluate(()=>{window.__skipAck=true})
- await page.getByRole('button',{name:'Start recording',exact:true}).click()
+ await prepareRecordingFolder(page);await page.getByRole('button',{name:'Start recording',exact:true}).click()
  await page.getByRole('button',{name:'Pause',exact:true}).waitFor();await page.waitForTimeout(1200)
  assert.equal(await page.evaluate(async()=> (await fetch('/api/v1/auth/logout',{method:'POST'})).status),204)
  await page.getByRole('button',{name:'Sign in',exact:true}).waitFor()

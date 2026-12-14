@@ -32,6 +32,7 @@
 .auth-status .retry-hint,.auth-status .support-id { display:block;margin-top:8px; }
 .account-recovery { margin-bottom:24px; }
 .auth-back { display:inline-block; }
+.auth-google { display:grid;gap:12px; }.auth-google > button:first-child { width:100%; }.auth-google .auth-status:empty { display:none; }
 .account-form { display:grid;gap:24px;margin-top:24px; }
 .account-field { display:grid;gap:4px; }
 .account-field label { font-weight:700; }

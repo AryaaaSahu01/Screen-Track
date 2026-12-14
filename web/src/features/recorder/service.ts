@@ -15,9 +15,9 @@ import type {Workspace} from '../../lib/api.ts'
 import {requestDisplayCapture,stopDisplayCapture,captureErrorMessage} from '../../lib/displayCapture.ts'
 type Entry={record:LocalRecording;destination:Destination}
 export type PlaybackEntry={record:Pick<LocalRecording,'accountId'|'workspaceId'|'workspaceName'|'id'> & {finals?:LocalRecording['finals']};destination?:Destination}
-type State={accountId:string|null;active:LocalRecording|null;stream:MediaStream|null;records:Entry[];recordsStatus:'idle'|'loading'|'ready'|'error';nextDestination:Destination|null;destination:Destination;choosing:boolean;preparing:boolean;busy:boolean;enrolled:boolean;canCancel:boolean;error:string|null;playbackLoading:boolean;playback:{url:string;label:string;recordingId:string;workspaceId:string}|null}
+type State={accountId:string|null;active:LocalRecording|null;stream:MediaStream|null;records:Entry[];recordsStatus:'idle'|'loading'|'ready'|'error';nextDestination:Destination|null;destination:Destination;folderReady:boolean;choosing:boolean;preparing:boolean;busy:boolean;enrolled:boolean;canCancel:boolean;error:string|null;playbackLoading:boolean;playback:{url:string;label:string;recordingId:string;workspaceId:string}|null}
 export class RecorderService{
- private state:State={accountId:null,active:null,stream:null,records:[],recordsStatus:'idle',nextDestination:null,destination:{label:'Browser-private storage (this profile)',directory:null},choosing:false,preparing:false,busy:false,enrolled:false,canCancel:false,error:null,playbackLoading:false,playback:null}
+ private state:State={accountId:null,active:null,stream:null,records:[],recordsStatus:'idle',nextDestination:null,destination:{label:'Choose a save folder',directory:null},folderReady:false,choosing:false,preparing:false,busy:false,enrolled:false,canCancel:false,error:null,playbackLoading:false,playback:null}
  private listeners=new Set<()=>void>()
  private expirationListeners=new Set<()=>void>()
  private engine:RecorderEngine|null=null
@@ -65,20 +65,23 @@ export class RecorderService{
   if(session.status==='signed_in'){
    if(this.state.accountId===session.user.id)return
    const account=session.user.id,version=++this.identityVersion
-   this.retireIdentity();this.state={...this.state,accountId:account,active:null,stream:null,records:[],recordsStatus:'loading',nextDestination:null,destination:{label:'Browser-private storage (this profile)',directory:null},enrolled:false,error:null,busy:false,choosing:false,preparing:false};this.publish()
+   this.retireIdentity();this.state={...this.state,accountId:account,active:null,stream:null,records:[],recordsStatus:'loading',nextDestination:null,destination:{label:'Choose a save folder',directory:null},folderReady:false,enrolled:false,error:null,busy:false,choosing:false,preparing:false};this.publish()
    const signal=this.requests.signal
    this.accountLoading=(async()=>{
     const keys=await localRepository.identity(account)
     const [records,destination]=await Promise.all([localRepository.list(account),localRepository.defaultDestination(account)])
     if(version===this.identityVersion){
-     this.publish({records,destination,recordsStatus:'ready'});this.delivery.session(account,true)
+     let folderReady=false
+     if(destination.directory)try{await localRepository.permission(destination,false);folderReady=true}catch{/* explicit grant is required */}
+     if(version!==this.identityVersion)return
+     this.publish({records,destination,folderReady,recordsStatus:'ready'});this.delivery.session(account,true)
      const id=await signerId(keys)
      if(version!==this.identityVersion)return
      void this.api(signal).request<{items:{key_id:string;revoked_at:string|null}[]}>('/api/v1/me/signing-keys').then(list=>{if(version===this.identityVersion)this.publish({enrolled:Array.isArray(list.items)&&list.items.some(k=>k.key_id===id&&!k.revoked_at)})}).catch(()=>{})
     }
    })().catch(error=>{if(version===this.identityVersion){this.publish({recordsStatus:'error'});this.fail(error)}})
   }else if(session.status==='signed_out'){
-   ++this.identityVersion;this.retireIdentity();this.state={...this.state,accountId:null,active:null,stream:null,records:[],recordsStatus:'loading',nextDestination:null,destination:{label:'Browser-private storage (this profile)',directory:null},enrolled:false,error:null,busy:false,choosing:false,preparing:false};this.publish()
+   ++this.identityVersion;this.retireIdentity();this.state={...this.state,accountId:null,active:null,stream:null,records:[],recordsStatus:'loading',nextDestination:null,destination:{label:'Choose a save folder',directory:null},folderReady:false,enrolled:false,error:null,busy:false,choosing:false,preparing:false};this.publish()
   }
  }
  private retireIdentity(){
@@ -92,28 +95,34 @@ export class RecorderService{
  }
  private fail(error:unknown){this.publish({error:error instanceof Error?error.message:'The recording could not be completed. Committed encrypted files are retained.',busy:false,choosing:false,preparing:false})}
  clearError(){this.publish({error:null})}
- useDefaultDestination(){this.publish({nextDestination:null,error:null})}
+ useDefaultDestination(){this.publish({nextDestination:null,folderReady:false,error:null});void this.checkFolder()}
+ private async checkFolder(){
+  const account=this.state.accountId,destination=this.state.nextDestination??this.state.destination
+  let folderReady=false
+  if(destination.directory)try{await localRepository.permission(destination,false);folderReady=true}catch{/* never prompt from background work */}
+  if(account===this.state.accountId&&destination===(this.state.nextDestination??this.state.destination))this.publish({folderReady})
+ }
+ async grantFolder(){
+  const account=this.state.accountId,version=this.identityVersion,destination=this.engine?.destination??this.state.nextDestination??this.state.destination
+  if(!account||!destination.directory){this.fail(Error('Choose a save folder first.'));return}
+  try{await localRepository.permission(destination,true);if(version===this.identityVersion){this.publish({error:null});await this.checkFolder()}}
+  catch(error){if(version===this.identityVersion){this.publish({folderReady:false});this.fail(error)}}
+ }
  async folder(once=false){
   const account=this.state.accountId,version=this.identityVersion
-  if(!account)return
+  if(!account||this.state.choosing)return
+  this.publish({choosing:true})
   try{
    const destination=await chooseFolder()
    if(version!==this.identityVersion)return
-   if(!once)await localRepository.setDefault(account,destination)
-   if(version===this.identityVersion)this.publish(once?{nextDestination:destination,error:null}:{destination,error:null})
-  }catch(error){if(version===this.identityVersion&&!(error instanceof DOMException&&error.name==='AbortError'))this.fail(error)}
- }
- async browserStorage(once=false){
-  const account=this.state.accountId,version=this.identityVersion
-  if(!account)return
-  const destination={label:'Browser-private storage (this profile)',directory:null}
-  try{
-   await navigator.storage.persist()
+   await localRepository.permission(destination,false)
    if(version!==this.identityVersion)return
    if(!once)await localRepository.setDefault(account,destination)
-   if(version===this.identityVersion)this.publish(once?{nextDestination:destination,error:null}:{destination,error:null})
-  }catch(error){if(version===this.identityVersion)this.fail(error)}
+   if(version===this.identityVersion){this.publish(once?{nextDestination:destination,folderReady:false,error:null}:{destination,folderReady:false,error:null});await this.checkFolder()}
+  }catch(error){if(version===this.identityVersion&&!(error instanceof DOMException&&error.name==='AbortError'))this.fail(error)}
+  finally{if(version===this.identityVersion)this.publish({choosing:false})}
  }
+ async browserStorage(){this.fail(Error('Choose a save folder for new recordings. Existing browser-private recordings remain available.'))}
  async enableUploads(){
   const account=this.state.accountId,version=this.identityVersion,signal=this.requests.signal
   if(!account||!this.connected||this.state.busy)return
@@ -146,19 +155,20 @@ export class RecorderService{
   if(this.engine||this.state.choosing||this.state.busy||!this.state.accountId)return
   const account=this.state.accountId,version=this.identityVersion,signal=this.requests.signal
   const guard=()=>{if(signal.aborted||version!==this.identityVersion||this.state.accountId!==account)throw new DOMException('Account context changed','AbortError')}
+  const destination=existing?.destination??this.state.nextDestination??this.state.destination
+  if((!existing||existing.record.requiresFolder)&&!destination.directory){this.fail(Error('Choose a save folder before starting a recording.'));return}
   this.publish({choosing:true,preparing:false,error:null})
-  // Preserve the user gesture: ask for the source before any awaited work.
-  const requested=requestDisplayCapture()
   let stream:MediaStream|null=null,lockToken:symbol|undefined
   const stopPreparing=()=>stopDisplayCapture(stream)
   signal.addEventListener('abort',stopPreparing,{once:true})
   try{
-   stream=await requested;guard();this.publish({preparing:true})
+   // Permission renewal is a separate explicit action, never an implicit prompt.
+   await localRepository.permission(destination,false);guard()
+   stream=await requestDisplayCapture();guard();this.publish({preparing:true})
    await this.accountLoading;guard()
-   const destination=existing?.destination??this.state.nextDestination??this.state.destination
    await this.retiring;guard()
    lockToken=await this.lock();guard()
-   await localRepository.permission(destination,true);guard()
+   await localRepository.permission(destination,false);guard()
    await localRepository.space(1024*1024);guard()
    await this.encoder.ready();guard()
    let r:LocalRecording
@@ -196,7 +206,7 @@ export class RecorderService{
    }
    guard();await localRepository.save(r,destination);guard()
    await this.attach(stream,r,destination);stream=null
-   if(!existing)this.publish({nextDestination:null})
+   if(!existing){this.publish({nextDestination:null,folderReady:false});void this.checkFolder()}
   }catch(error){
    stopDisplayCapture(stream)
    if(lockToken&&this.releaseLock?.id===lockToken)this.encoder.close()
@@ -208,7 +218,7 @@ export class RecorderService{
   }
  }
  private newRecord(account:string,w:Pick<Workspace,'id'|'name'|'kind'>,mode:RecordingMode,quality:'standard'|'high',destination:Destination):LocalRecording{
-  return {id:crypto.randomUUID(),accountId:account,workspaceId:w.id,workspaceName:w.name,business:w.kind==='business',mode,quality,destination:destination.label,createdAt:new Date().toISOString(),phase:'capturing',activeMs:0,lastWall:Date.now(),width:0,height:0,accepted:{fast:0,screenshots:0},missed:{fast:0,screenshots:0},pending:{fast:[],screenshots:[]},parts:{fast:[],screenshots:[]},finals:{},bytes:0,encodingMs:0,admitted:false,maxActiveMs:LIMITS.maxActiveMs,serverFinalized:false}
+  return {id:crypto.randomUUID(),accountId:account,workspaceId:w.id,workspaceName:w.name,business:w.kind==='business',mode,quality,destination:destination.label,requiresFolder:true,createdAt:new Date().toISOString(),phase:'capturing',activeMs:0,lastWall:Date.now(),width:0,height:0,accepted:{fast:0,screenshots:0},missed:{fast:0,screenshots:0},pending:{fast:[],screenshots:[]},parts:{fast:[],screenshots:[]},finals:{},bytes:0,encodingMs:0,admitted:false,maxActiveMs:LIMITS.maxActiveMs,serverFinalized:false}
  }
  private setLease(r:LocalRecording,capture:Capture){
   if(capture.capture_id!==r.captureId||capture.recording.id!==r.id||capture.recording.account_id!==r.accountId||capture.recording.workspace_id!==r.workspaceId||!Number.isSafeInteger(capture.max_active_ms)||capture.max_active_ms<=0||capture.max_active_ms>LIMITS.maxActiveMs||!Number.isFinite(Date.parse(capture.lease_until)))throw Error('The server capture response did not match this recording.')
@@ -278,7 +288,7 @@ export class RecorderService{
   if(pausing)engine.pause()
   try{
    if(!pausing){
-    await localRepository.permission(engine.destination,true)
+    await localRepository.permission(engine.destination,false)
     await engine.checkpoint()
     if(this.engine!==engine||version!==this.controlVersion||engine.record.phase!=='paused')return
     engine.resume()

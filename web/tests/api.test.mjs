@@ -125,7 +125,7 @@ test('signup uses typed options and exact empty registration body with same-orig
 })
 test('signup rejects malformed availability and unsafe or missing provider redirects',async()=>{
  const {createApi}=await load()
- for(const payload of [{},{email_signup_enabled:'yes',google_signup_enabled:false},{email_signup_enabled:true,google_signup_enabled:true},[],null]){
+ for(const payload of [{},{email_signup_enabled:'yes',google_signup_enabled:false},{email_signup_enabled:true,google_signup_enabled:'yes'},[],null]){
   await assert.rejects(createApi(async()=>json(payload)).authOptions(),e=>e.kind==='invalid_response')
  }
  assert.deepEqual(await createApi(async()=>json({email_signup_enabled:false,google_signup_enabled:false})).authOptions(),{email_signup_enabled:false,google_signup_enabled:false})

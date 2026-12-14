@@ -144,7 +144,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.log.Info("request", "request_id", id, "method", r.Method, "route", r.Pattern,
 			"status", output.status, "duration_ms", time.Since(started).Milliseconds())
 	}()
-	if strings.HasPrefix(r.URL.Path, "/api/v1/") && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+	backchannel := r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/backchannel-logout"
+	if !backchannel && strings.HasPrefix(r.URL.Path, "/api/v1/") && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 		origins := r.Header.Values("Origin")
 		if len(origins) != 1 || origins[0] != s.cfg.Origin {
 			writeProblem(output, id, &failure{status: 403, code: "origin_denied", detail: "Send the application origin with this request."})

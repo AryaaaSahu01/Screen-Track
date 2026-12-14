@@ -173,7 +173,7 @@ func TestLifecycleProcessCrashes(t *testing.T) {
 	// This post-authorization crash fixture needs an actual fresh owner session.
 	// HTTP/MFA denials are independently exercised by the company deletion tests.
 	hash := sha256.Sum256([]byte(NewID().String()))
-	if _, err := f.owner.Exec(t.Context(), "INSERT INTO screen_track.sessions(token_hash,account_id,expires_at,elevated_until) VALUES($1,$2,clock_timestamp()+interval '15 minutes',clock_timestamp()+interval '5 minutes')", hash[:], f.actor); err != nil {
+	if _, err := f.owner.Exec(t.Context(), "INSERT INTO screen_track.sessions(token_hash,account_id,expires_at,elevated_until,provider_client,provider_sid,provider_issued_at) VALUES($1,$2,clock_timestamp()+interval '15 minutes',clock_timestamp()+interval '5 minutes','crash-test','isolated-crash-session',clock_timestamp())", hash[:], f.actor); err != nil {
 		t.Fatal("create crash phase owner session")
 	}
 	for _, phase := range []string{"chunk", "assembly", "enqueue_rollback", "enqueue_commit", "publish_rollback", "publish_commit", "delete_tombstone", "delete_unlink"} {

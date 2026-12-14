@@ -26,19 +26,22 @@ const CallbackPath = "/api/v1/auth/callback"
 var ErrVerification = errors.New("identity response could not be verified")
 
 type Provider struct {
-	client    *http.Client
-	oauth     oauth2.Config
-	verifier  *oidc.IDTokenVerifier
-	issuer    string
-	stepUpACR string
-	domains   map[string]bool
+	client            *http.Client
+	oauth             oauth2.Config
+	verifier          *oidc.IDTokenVerifier
+	issuer            string
+	stepUpACR         string
+	domains           map[string]bool
+	googleBrokerAlias string
 }
 
 type Profile struct {
-	Issuer      string
-	Subject     string
-	Email       string
-	DisplayName string
+	Issuer            string
+	Subject           string
+	Email             string
+	DisplayName       string
+	ProviderSessionID string
+	ProviderIssuedAt  time.Time
 }
 
 type VerificationInput struct {
@@ -85,8 +88,9 @@ func Open(ctx context.Context, cfg config.Config) (*Provider, error) {
 			RedirectURL: cfg.Origin + CallbackPath,
 			Endpoint:    endpoint, Scopes: []string{oidc.ScopeOpenID, "email", "profile"},
 		},
-		verifier: provider.VerifierContext(ctx, &oidc.Config{ClientID: cfg.OIDCClientID}),
-		issuer:   cfg.OIDCIssuer, stepUpACR: cfg.OIDCStepUpACR, domains: cfg.AllowedDomains,
+		verifier:          provider.VerifierContext(ctx, &oidc.Config{ClientID: cfg.OIDCClientID}),
+		googleBrokerAlias: cfg.GoogleBrokerAlias,
+		issuer:            cfg.OIDCIssuer, stepUpACR: cfg.OIDCStepUpACR, domains: cfg.AllowedDomains,
 	}, nil
 }
 func validEndpoint(raw string, production bool) bool {
@@ -103,7 +107,15 @@ func validEndpoint(raw string, production bool) bool {
 		(u.Hostname() == "localhost" || (ip != nil && ip.IsLoopback()))
 }
 
-func (p *Provider) AuthorizationURL(state, verifier, nonce string, elevated bool) string {
+type FlowMethod string
+
+const (
+	SignIn       FlowMethod = "login"
+	Registration FlowMethod = "register"
+	Google       FlowMethod = "google"
+)
+
+func (p *Provider) AuthorizationURL(state, verifier, nonce string, elevated bool, methods ...FlowMethod) string {
 	opts := []oauth2.AuthCodeOption{
 		oauth2.S256ChallengeOption(verifier),
 		oidc.Nonce(nonce),
@@ -119,6 +131,14 @@ func (p *Provider) AuthorizationURL(state, verifier, nonce string, elevated bool
 			oauth2.SetAuthURLParam("prompt", "login"),
 			oauth2.SetAuthURLParam("acr_values", p.stepUpACR),
 			oauth2.SetAuthURLParam("claims", string(claims)))
+	}
+	if !elevated && len(methods) > 0 {
+		switch methods[0] {
+		case Registration:
+			opts = append(opts, oauth2.SetAuthURLParam("prompt", "create"))
+		case Google:
+			opts = append(opts, oauth2.SetAuthURLParam("kc_idp_hint", p.googleBrokerAlias))
+		}
 	}
 	return p.oauth.AuthCodeURL(state, opts...)
 }
@@ -149,8 +169,9 @@ func (p *Provider) Verify(ctx context.Context, input VerificationInput) (Profile
 		AuthUnix      int64  `json:"auth_time"`
 		ACR           string `json:"acr"`
 		AZP           string `json:"azp"`
+		SID           string `json:"sid"`
 	}
-	if err = idToken.Claims(&claims); err != nil || !claims.EmailVerified {
+	if err = idToken.Claims(&claims); err != nil || !claims.EmailVerified || len(claims.SID) == 0 || len(claims.SID) > 255 || strings.ContainsFunc(claims.SID, unicode.IsControl) {
 		return Profile{}, ErrVerification
 	}
 	if (len(idToken.Audience) > 1 || claims.AZP != "") && claims.AZP != p.oauth.ClientID {
@@ -190,7 +211,7 @@ func (p *Provider) Verify(ctx context.Context, input VerificationInput) (Profile
 		_, size := utf8.DecodeLastRuneInString(name)
 		name = name[:len(name)-size]
 	}
-	return Profile{Issuer: idToken.Issuer, Subject: idToken.Subject, Email: email, DisplayName: name}, nil
+	return Profile{Issuer: idToken.Issuer, Subject: idToken.Subject, Email: email, DisplayName: name, ProviderSessionID: claims.SID, ProviderIssuedAt: idToken.IssuedAt}, nil
 }
 
 func NormalizeEmail(value string) (string, bool) {

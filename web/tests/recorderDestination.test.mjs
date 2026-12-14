@@ -2,17 +2,13 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {recorderFixture} from './support/recorder-fixture.mjs'
 import {localRepository} from '../src/features/recorder/storage.ts'
-test('one-recording browser destination does not change the saved default; reset is explicit',async t=>{
+test('browser-only fallback cannot replace the chosen default or create a new destination',async t=>{
  const f=recorderFixture();f.service.state.destination=f.destination
- Object.defineProperty(navigator,'storage',{configurable:true,value:{persist:async()=>true}})
  const saved=t.mock.method(localRepository,'setDefault',async()=>{})
- try{
- await f.service.browserStorage(true)
+ await f.service.browserStorage()
  assert.equal(saved.mock.calls.length,0);assert.equal(f.service.getSnapshot().destination.label,'Controlled folder')
- assert.equal(f.service.getSnapshot().nextDestination.directory,null)
- f.service.useDefaultDestination();assert.equal(f.service.getSnapshot().nextDestination,null)
- await f.service.browserStorage();assert.equal(saved.mock.calls.length,1)
- }finally{delete navigator.storage}
+ assert.equal(f.service.getSnapshot().nextDestination,null)
+ assert.match(f.service.getSnapshot().error,/Choose a save folder/)
 })
 test('cancelled source selection retains the one-recording destination and account change clears it',async t=>{
  const f=recorderFixture();f.service.engine=null;f.service.state.active=null
@@ -30,10 +26,10 @@ test('a confirmed logout removes the prior account destination from new setup',a
  const f=recorderFixture();f.service.state.destination={label:'Prior private folder',directory:{name:'Private'}}
  f.service.observeSession({status:'signed_out',reason:'expired'})
  assert.equal(f.service.getSnapshot().destination.directory,null)
- assert.match(f.service.getSnapshot().destination.label,/Browser-private/)
+ assert.match(f.service.getSnapshot().destination.label,/Choose a save folder/)
 })
 test('a one-recording folder override never writes the default destination',async t=>{
- const f=recorderFixture(),directory={name:'One recording only'}
+ const f=recorderFixture(),directory={name:'One recording only',queryPermission:async()=>'granted'}
  const previous=globalThis.window;globalThis.window={showDirectoryPicker:async()=>directory}
  const saved=t.mock.method(localRepository,'setDefault',async()=>{})
  try{await f.service.folder(true);assert.equal(saved.mock.calls.length,0);assert.equal(f.service.getSnapshot().nextDestination.directory,directory)

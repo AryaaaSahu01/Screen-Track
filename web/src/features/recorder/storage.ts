@@ -81,7 +81,7 @@ export class LocalRepository{
   const key='enrollment:'+account+':'+id,old=await get<string>('settings',key);if(old&&!renew)return old
   const request=crypto.randomUUID();await put('settings',key,request);return request
  }
- async defaultDestination(account:string):Promise<Destination>{return (await get<Destination>('settings',account))??{label:'Browser-private storage (this profile)',directory:null}}
+ async defaultDestination(account:string):Promise<Destination>{return (await get<Destination>('settings',account))??{label:'Choose a save folder',directory:null}}
  async setDefault(account:string,destination:Destination){await put('settings',account,destination)}
  async permission(destination:Destination,request=false){
   if(!destination.directory)return
@@ -106,6 +106,7 @@ export class LocalRepository{
   try{await writer.write(blob);await writer.close()}catch(error){await writer.abort().catch(()=>{});throw error}
  }
  async write(r:LocalRecording,destination:Destination,artifact:Kind,bytes:Bytes,purpose:ObjectRef['purpose'],metadata:Record<string,unknown>={}):Promise<ObjectRef>{
+  if(r.requiresFolder&&!destination.directory)throw Error('Choose the original save folder; browser-private fallback is not permitted.')
   await this.space(bytes.length+32768,r)
   const sealed=await sealArtifact(bytes,{purpose,...metadata},{account_id:r.accountId,workspace_id:r.workspaceId,recording_id:r.id,artifact},await this.identity(r.accountId)),blob=pack(sealed),id=sealed.descriptor.artifact_id
   if(destination.directory)await this.writeFile((await this.directory(r,destination)).objects,id+'.ste',blob)
@@ -127,6 +128,7 @@ export class LocalRepository{
   return result.bytes
  }
  save(record:LocalRecording,destination:Destination):Promise<void>{
+  if(record.requiresFolder&&!destination.directory)return Promise.reject(Error('Choose the original save folder before saving this recording.'))
   const snapshot=structuredClone(record),key=record.accountId+':'+record.id
   const pending=(this.writes.get(key)??Promise.resolve()).catch(()=>{}).then(async()=>{
    const sealed=await sealArtifact(utf8(JSON.stringify(snapshot)),{purpose:'journal'},{account_id:snapshot.accountId,workspace_id:snapshot.workspaceId,recording_id:snapshot.id,artifact:'fast'},await this.identity(snapshot.accountId)),blob=pack(sealed)
@@ -169,7 +171,7 @@ export class LocalRepository{
 export const localRepository=new LocalRepository()
 export async function chooseFolder():Promise<Destination>{
  const picker=(window as Window&{showDirectoryPicker?: (o:{id:string;mode:'readwrite'})=>Promise<FileSystemDirectoryHandle>}).showDirectoryPicker
- if(!picker)throw Error('This browser cannot choose folders. Select the explicitly labelled browser-private destination.')
+ if(!picker)throw Error('Recording requires desktop Chrome or Edge with folder access. This browser cannot choose a save folder.')
  const directory=await picker({id:'screen-track-recordings',mode:'readwrite'})
  return {label:directory.name+' / Screen-Track',directory}
 }

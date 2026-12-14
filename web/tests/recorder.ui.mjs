@@ -1,3 +1,4 @@
+import {installControlledFolder,prepareRecordingFolder} from './support/controlled-folder.mjs'
 import assert from 'node:assert/strict'
 import {setNativeWindowBounds} from './support/native-window.mjs'
 import {createRequire} from 'node:module'
@@ -55,7 +56,7 @@ await context.route('**/*',async route=>{
  const record=[...rows,legacy].find(r=>path.endsWith('/recordings/'+r.id))
  return route.fulfill({status:record?200:404,json:record??{code:'not_found',message:'Controlled unavailable artifact'}})
 })
-await context.addInitScript(()=>{
+await installControlledFolder(context);await context.addInitScript(()=>{
  window.__sourceGrants=0;window.__sampleReads=0
  const toBlob=HTMLCanvasElement.prototype.toBlob
  HTMLCanvasElement.prototype.toBlob=function(...args){window.__sampleReads++;return toBlob.apply(this,args)}
@@ -104,9 +105,9 @@ try{
  assert.equal(new URL(page.url()).searchParams.get('workspace'),'88888888-8888-4888-8888-888888888888')
  result.groups.push('Back/Forward, create business workspace and honest reserved Join/People/Settings')
  await chooseWorkspace(page,personal.name)
- await deviceOptions(page);await page.getByRole('button',{name:'Browser-private for this recording only',exact:true}).click()
+ await deviceOptions(page);await page.getByRole('button',{name:'Change for this recording',exact:true}).click()
  await page.getByText('Destination · this recording only',{exact:true}).waitFor()
- await page.getByRole('button',{name:'Start recording',exact:true}).click();await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
+ await prepareRecordingFolder(page);await page.getByRole('button',{name:'Start recording',exact:true}).click();await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
  await page.waitForTimeout(1400)
  await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Recordings',exact:true}).click()
  await chooseWorkspace(page,other.name);await page.getByLabel('Theme',{exact:true}).selectOption('dark')

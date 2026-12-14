@@ -1,3 +1,4 @@
+import {prepareRecordingFolder} from './support/controlled-folder.mjs'
 import {openLatest,overview,deviceOptions} from './support/ui-navigation.mjs'
 import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
 import assert from 'node:assert/strict'
@@ -55,7 +56,7 @@ async function fixture({folder=false,badWasm=0,encoderFailures=0,holdCore=false,
  if(folder){await deviceOptions(page);await page.getByRole('button',{name:'Choose folder',exact:true}).click()}
  return {context,page,releaseCore,coreSeen,account:(id)=>{user={...user,id,display_name:id===baseUser.id?'Fault fixture':'Changed account fixture'}},failure:(value)=>{failure=value}}
 }
-async function start(page){await page.getByRole('button',{name:'Start recording',exact:true}).click();await page.getByRole('button',{name:'Pause',exact:true}).waitFor();await page.waitForTimeout(1200)}
+async function start(page){await prepareRecordingFolder(page);await page.getByRole('button',{name:'Start recording',exact:true}).click();await page.getByRole('button',{name:'Pause',exact:true}).waitFor();await page.waitForTimeout(1200)}
 try{
  let f=await fixture({holdFolder:true})
  try{
@@ -64,12 +65,12 @@ try{
   await f.page.evaluate(()=>{const c=new BroadcastChannel('screen-track.session');c.postMessage('session-changed');c.close()})
   await f.page.getByText('Changed account fixture',{exact:true}).waitFor()
   await f.page.evaluate(()=>window.__releaseFolder());await f.page.waitForTimeout(250)
-  assert.equal(await f.page.locator('.destination-row').getByText('Browser-private storage (this profile)',{exact:true}).count(),1,'a pending folder selection must not become another account destination')
+  assert.equal(await f.page.locator('.destination-row').getByText('Choose a save folder',{exact:true}).count(),1,'a pending folder selection must not become another account destination')
   result.groups.push('pending folder selection cannot be reassigned to another account')
  }finally{await f.context.close()}
  f=await fixture({holdCore:true})
  try{
-  await f.page.getByRole('button',{name:'Start recording',exact:true}).click();await f.coreSeen
+  await prepareRecordingFolder(f.page);await f.page.getByRole('button',{name:'Start recording',exact:true}).click();await f.coreSeen
   f.account('44444444-4444-4444-8444-444444444444')
   const changed=f.page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/me')
   await f.page.evaluate(()=>{const c=new BroadcastChannel('screen-track.session');c.postMessage('session-changed');c.close()});await changed

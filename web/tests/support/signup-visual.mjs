@@ -41,6 +41,8 @@ export async function signupVisual(){
    const m=await measure();validate(m);result.layouts.push({system:theme,...m});await shot('signup-system-'+theme+'.png')
   }
   await page.getByRole('heading',{name:'Create your account',exact:true}).focus();await page.keyboard.press('Tab')
+  assert.equal(await page.getByRole('button',{name:'Check availability again',exact:true}).evaluate(e=>e===document.activeElement),true)
+  await page.keyboard.press('Tab')
   assert.equal(await page.getByRole('link',{name:'Sign in',exact:true}).evaluate(e=>e===document.activeElement),true)
   result.keyboardFocus=await page.evaluate(()=>({text:document.activeElement.textContent,outline:getComputedStyle(document.activeElement).outlineStyle,outlineWidth:getComputedStyle(document.activeElement).outlineWidth}))
   assert.notEqual(result.keyboardFocus.outline,'none')

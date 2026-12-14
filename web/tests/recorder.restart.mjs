@@ -1,3 +1,4 @@
+import {installControlledFolder,prepareRecordingFolder} from './support/controlled-folder.mjs'
 import {verifyPlayback} from './support/playback.mjs'
 import {openLatest} from './support/ui-navigation.mjs'
 import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
@@ -14,7 +15,7 @@ const workspace={id:'22222222-2222-4222-8222-222222222222',owner_id:user.id,kind
 async function launch(){
  const context=await ownBrowser(chromium.launchPersistentContext(profile,{executablePath:browserExecutable,headless:true,viewport:null}))
  await context.route('**/api/v1/**',r=>{const path=new URL(r.request().url()).pathname;return r.fulfill({json:path==='/api/v1/recordings/summary'?{visible_business_sessions:0}:path==='/api/v1/me'?user:path==='/api/v1/me/signing-keys'?{items:[]}:path==='/api/v1/workspaces'?{items:[workspace]}:workspace})})
- await context.addInitScript(()=>{window.__screenGrants=0;Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{window.__screenGrants++;const c=document.createElement('canvas');c.width=640;c.height=360;c.getContext('2d').fillRect(0,0,640,360);return c.captureStream(5)}})})
+ await installControlledFolder(context);await context.addInitScript(()=>{window.__screenGrants=0;Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{window.__screenGrants++;const c=document.createElement('canvas');c.width=640;c.height=360;c.getContext('2d').fillRect(0,0,640,360);return c.captureStream(5)}})})
  context.on('close',()=>result.lifecycle.push('owned persistent context closed'))
  const page=await context.newPage();page.on('crash',()=>result.lifecycle.push('page crashed'));page.on('response',r=>result.network.push({method:r.request().method(),path:new URL(r.url()).pathname,status:r.status()}));page.on('console',m=>{if(m.type()==='error')result.consoleErrors.push(m.text().replace(/https?:\/\/\S+/g,'[URL redacted]'))});page.setDefaultTimeout(20000);page.on('pageerror',e=>result.errors.push(e.message));page.on('dialog',d=>d.accept())
  await page.goto(origin);await page.getByRole('heading',{name:'Start a session'}).waitFor()
@@ -23,7 +24,7 @@ async function launch(){
 let current
 try{
  current=await launch()
- await current.page.getByRole('button',{name:'Start recording',exact:true}).click()
+ await prepareRecordingFolder(current.page);await current.page.getByRole('button',{name:'Start recording',exact:true}).click()
  await current.page.getByRole('button',{name:'Pause',exact:true}).waitFor();await current.page.waitForTimeout(2200)
  result.before=await current.page.getByLabel('Current recording').innerText()
  await current.context.close();current=null

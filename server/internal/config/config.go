@@ -13,6 +13,9 @@ import (
 )
 
 type Config struct {
+	EmailSignupEnabled   bool
+	GoogleAuthEnabled    bool
+	GoogleBrokerAlias    string
 	Media                Media
 	Addr                 string
 	Origin               string
@@ -38,6 +41,9 @@ type Config struct {
 
 func Load() (Config, error) {
 	var cfg Config
+	if err := loadAuthMethods(&cfg); err != nil {
+		return cfg, err
+	}
 	production, err := Production()
 	if err != nil {
 		return cfg, err

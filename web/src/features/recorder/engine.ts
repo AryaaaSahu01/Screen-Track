@@ -118,7 +118,7 @@ export class RecorderEngine{
       const count=this.record.accepted[kind],last=presentationTiming(kind==='fast'?'fast':'screenshot',count-1),duration=(last.timestampUs+last.durationUs)/1e6
       const ref=await this.ports.repo.write(this.record,this.destination,kind,bytes,'final',{frames:count,duration,width:this.record.width,height:this.record.height,active_ms:this.record.activeMs,missed:this.record.missed[kind],mime:'video/mp4'})
       this.record.finals[kind]={file:ref,frames:count,duration,chunkRequests:{},completeId:crypto.randomUUID(),state:'saved'};this.record.bytes+=ref.bytes
-      await this.ports.repo.save(this.record,this.destination)
+      try{await this.ports.repo.save(this.record,this.destination)}catch(error){delete this.record.finals[kind];this.record.bytes-=ref.bytes;throw error}
      }finally{bytes.fill(0)}
     }catch(error){this.record.error=error instanceof Error?error.message:'Local encoding failed. Retry the retained encrypted inputs.'}finally{for(const p of parts)p.fill(0);this.changed()}
    }

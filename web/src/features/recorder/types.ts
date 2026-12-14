@@ -4,7 +4,7 @@ export type Destination={label:string;directory:FileSystemDirectoryHandle|null}
 export type ObjectRef={id:string;artifact:Kind;bytes:number;purpose:'sample'|'part'|'final'}
 export type Output={file:ObjectRef;duration:number;frames:number;uploadId?:string;chunkBytes?:number;chunkRequests:Record<string,string>;completeId:string;state:'saved'|'queued'|'waiting'|'uploading'|'received'|'attention';error?:string}
 export type LocalRecording={
- id:string;accountId:string;workspaceId:string;workspaceName:string;business:boolean;mode:RecordingMode;quality:'standard'|'high';destination:string;createdAt:string;
+ id:string;accountId:string;workspaceId:string;workspaceName:string;business:boolean;mode:RecordingMode;quality:'standard'|'high';destination:string;createdAt:string;requiresFolder?:boolean;
  phase:'capturing'|'paused'|'interrupted'|'finalizing'|'saved'|'attention';activeMs:number;lastWall:number;width:number;height:number;
  accepted:Record<Kind,number>;missed:Record<Kind,number>;pending:Record<Kind,ObjectRef[]>;parts:Record<Kind,ObjectRef[]>;finals:Partial<Record<Kind,Output>>;
  bytes:number;error?:string;encodingMs:number;captureId?:string;admitted:boolean;leaseUntil?:string;leaseLocalDeadline?:number;reservedUntil?:string;maxActiveMs:number;serverFinalized:boolean;stoppedAt?:string;admittedAt?:string;

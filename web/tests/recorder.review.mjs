@@ -1,3 +1,4 @@
+import {prepareRecordingFolder} from './support/controlled-folder.mjs'
 import {openLatest,deviceOptions} from './support/ui-navigation.mjs'
 import {verifyPlayback} from './support/playback.mjs'
 import assert from 'node:assert/strict'
@@ -52,7 +53,7 @@ async function fixture({slow=false,folder=false}={}){
  try{
   await page.goto(origin);await page.getByRole('heading',{name:'Start a session'}).waitFor()
   if(folder){await deviceOptions(page);await page.getByRole('button',{name:'Choose folder',exact:true}).click()}
-  await page.getByRole('button',{name:'Start recording',exact:true}).click()
+  await prepareRecordingFolder(page);await page.getByRole('button',{name:'Start recording',exact:true}).click()
   await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
   return {context,page}
  }catch(error){await context.close();throw error}

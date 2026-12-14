@@ -1,3 +1,4 @@
+import {installControlledFolder,prepareRecordingFolder} from './support/controlled-folder.mjs'
 import {openLatest,overview,chooseWorkspace} from './support/ui-navigation.mjs'
 import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
 import assert from 'node:assert/strict'
@@ -10,7 +11,7 @@ const result={realBackend:true,controlledIssuer:true,controlledScreen:true,lease
 page.setDefaultTimeout(20000);page.on('pageerror',e=>result.pageErrors.push(e.message))
 page.on('response',r=>{const path=new URL(r.url()).pathname;result.network.push({method:r.request().method(),path,status:r.status()})})
 page.on('requestfailed',r=>result.expectedFailures.push({method:r.method(),path:new URL(r.url()).pathname}))
-await context.addInitScript(()=>{
+await installControlledFolder(context);await context.addInitScript(()=>{
  const original=window.fetch.bind(window);window.__admissionAttempts=[];let lost=false
  window.fetch=async(input,init)=>{const response=await original(input,init);if(String(input).endsWith('/admit-stopped')){window.__admissionAttempts.push(JSON.parse(init.body).claim.request_id);if(response.ok&&!lost){lost=true;throw new TypeError('Controlled stopped-admission acknowledgement loss')}}return response}
  Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{const c=document.createElement('canvas');c.width=640;c.height=360;c.getContext('2d').fillRect(0,0,640,360);return c.captureStream(5)}})})
@@ -18,7 +19,7 @@ try{
  await page.goto(origin+'/__fixture/session').catch(e=>{if(!e.message.includes('ERR_ABORTED'))throw e});await page.goto(origin)
  await chooseWorkspace(page,'Real API browser fixture')
  await page.getByRole('button',{name:'Enable encrypted uploads',exact:true}).click()
- await page.getByLabel('Mode',{exact:true}).selectOption('both');await page.getByRole('button',{name:'Start recording',exact:true}).click()
+ await page.getByLabel('Mode',{exact:true}).selectOption('both');await prepareRecordingFolder(page);await page.getByRole('button',{name:'Start recording',exact:true}).click()
  await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
  await page.waitForTimeout(1600)
  await context.setOffline(true)

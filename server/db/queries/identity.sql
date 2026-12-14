@@ -16,6 +16,15 @@ SELECT screen_track.provision_account(
 SELECT screen_track.issue_session(sqlc.arg(account_id)::uuid, sqlc.arg(token_hash)::bytea, sqlc.narg(prior_hash)::bytea,
     sqlc.arg(ttl_seconds)::integer, sqlc.arg(elevated_seconds)::integer)::timestamptz AS expires_at;
 
+-- name: PrepareProviderSession :exec
+SELECT screen_track.prepare_provider_session(sqlc.arg(issuer)::text,sqlc.arg(client_id)::text,sqlc.arg(subject)::text,sqlc.arg(provider_sid)::text,sqlc.arg(issued_unix)::bigint);
+
+-- name: IssueProviderSession :one
+SELECT screen_track.issue_provider_session(sqlc.arg(account_id)::uuid,sqlc.arg(token_hash)::bytea,sqlc.narg(prior_hash)::bytea,sqlc.arg(ttl_seconds)::integer,sqlc.arg(elevated_seconds)::integer,sqlc.arg(issuer)::text,sqlc.arg(client_id)::text,sqlc.arg(subject)::text,sqlc.arg(provider_sid)::text,sqlc.arg(issued_unix)::bigint)::timestamptz AS expires_at;
+
+-- name: ApplyProviderLogout :one
+SELECT screen_track.apply_provider_logout(sqlc.arg(issuer)::text,sqlc.arg(client_id)::text,sqlc.arg(subject)::text,sqlc.arg(provider_sid)::text,sqlc.arg(issued_unix)::bigint,sqlc.arg(jti_hash)::bytea,sqlc.arg(expires_unix)::bigint)::boolean AS applied;
+
 -- name: SessionActor :one
 SELECT id::uuid, email::text, display_name::text, elevated::boolean
 FROM screen_track.session_actor(sqlc.arg(token_hash)::bytea) AS a;

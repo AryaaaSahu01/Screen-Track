@@ -30,6 +30,17 @@ test('Both independent encoder failure retains other final and committed inputs'
  engine.start();await engine.tick();f.now(60000);await engine.stop()
  assert.equal(f.r.finals.fast,undefined);assert.ok(f.r.finals.screenshots);assert.ok(f.r.pending.fast.length);assert.equal(f.r.phase,'attention')
 })
+test('a final file whose manifest commit fails is never reported saved; Both retains its other output',async()=>{
+ const f=fixture(),save=f.repo.save
+ f.repo.save=async r=>{if(r.finals.fast&&!r.finals.screenshots)throw Error('manifest disk full');await save(r)}
+ const engine=new mod.RecorderEngine(f.r,{label:'Selected folder',directory:null},f.ports)
+ engine.start();await engine.tick();f.now(1000);await engine.stop()
+ assert.equal(f.r.finals.fast,undefined)
+ assert.ok(f.r.finals.screenshots)
+ assert.equal(f.r.phase,'attention')
+ assert.match(f.r.error,/manifest disk full/)
+})
+
 test('large delayed clock jump records missed slots rather than fabricated frames',async()=>{
  assert.equal(typeof mod.RecorderEngine,'function')
  const f=fixture(),engine=new mod.RecorderEngine(f.r,{label:'Fixture',directory:null},f.ports)

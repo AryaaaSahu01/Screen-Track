@@ -3,6 +3,7 @@ import { ManagementView,JoinWorkspace } from '../features/management/ManagementV
 import type { Workspace } from '../lib/api'
 import { Signup } from '../features/session/SignupPage'
 import {AuthLayout} from '../features/session/AuthLayout'
+import {GoogleSignIn} from '../features/session/GoogleSignIn'
 import {Brand} from '../components/Brand'
 import { ShellController } from './controller'
 import { NavigationStore } from './navigation'
@@ -163,6 +164,7 @@ export function ApplicationShell() {
             <h1 id="sign-in-heading" ref={heading} tabIndex={-1}>Sign in to your account</h1>
             {session.reason !== 'initial' && <p role="status">{session.reason === 'expired' ? 'Your session has expired. Sign in to continue.' : 'You have signed out.'}</p>}
             <button type="button" onClick={() => controller.session.login()}>Sign in</button>
+            <GoogleSignIn />
             <p><a href="/signup" onClick={event=>{if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigation.navigate({...route,view:'signup',workspace:null,recording:null,date:null,month:null,query:'',invalid:null})}}}>Create account</a></p>
           </section> : <section className="session-card" aria-labelledby="service-heading">
             <h1 id="service-heading">{session.operation === 'logout' ? 'Sign-out could not be confirmed' : 'We couldn’t check your session'}</h1>

@@ -20,10 +20,14 @@ func (s *Server) routes() {
 	acceptInvite := limit{"accept_invitation", 30, time.Hour}
 	recordingChanges := limit{"recording_write", 60, time.Minute}
 
+	s.handle("GET /api/v1/auth/options", s.authOptions)
+	s.handle("POST /api/v1/auth/register", s.register)
+	s.handle("POST /api/v1/auth/google", s.google)
 	s.handle("GET /api/v1/auth/login", s.login)
 	s.handle("POST /api/v1/auth/step-up", s.stepUp)
 	s.handle("GET /api/v1/auth/callback", s.callback)
 	s.handle("POST /api/v1/auth/logout", s.logout)
+	s.handle("POST /api/v1/auth/backchannel-logout", s.backchannelLogout)
 	s.handle("GET /api/v1/me", s.authed(read, me))
 	s.handle("GET /api/v1/me/signing-keys", s.authed(read, listSigningKeys))
 	s.handle("POST /api/v1/me/signing-key-challenges", s.authed(limit{"signing_challenge", 20, time.Hour}, s.signingChallenge))

@@ -1,3 +1,4 @@
+import {installControlledFolder,prepareRecordingFolder} from './support/controlled-folder.mjs'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 import {writeFile} from 'node:fs/promises'
@@ -18,8 +19,9 @@ const contexts=new Set()
 async function fixture(config={}){
  const context=await browser.newContext({viewport:{width:1366,height:768}})
  contexts.add(context)
- const state={user:null,options:enabled,optionsStatus:200,optionsHTML:false,optionsGate:null,registrationStatus:200,registrationBody:{authorization_url:provider},registrationGate:null,posts:[],optionsCalls:0,providerDocuments:0,loginDocuments:0,...config}
- await context.route('**/*',async route=>{
+ const state={user:null,options:{email_signup_enabled:false,google_signup_enabled:false},optionsStatus:200,optionsHTML:false,optionsGate:null,registrationStatus:200,registrationBody:{authorization_url:provider},registrationGate:null,posts:[],optionsCalls:0,providerDocuments:0,loginDocuments:0,...config}
+ await installControlledFolder(context)
+await context.route('**/*',async route=>{
   const request=route.request(),u=new URL(request.url()),path=u.pathname
   if(u.origin===new URL(provider).origin){state.providerDocuments+=request.isNavigationRequest()?1:0;return route.fulfill({contentType:'text/html',body:'<!doctype html><h1>Controlled provider navigation</h1>'})}
   if(u.origin!==origin){result.external.push(u.origin);return route.abort()}
@@ -30,7 +32,7 @@ async function fixture(config={}){
    if(state.optionsGate)await state.optionsGate.promise
    return state.optionsHTML?route.fulfill({contentType:'text/html',body:'<h1>Unexpected proxy</h1>'}):json(state.options,state.optionsStatus)
   }
-  if(path==='/api/v1/auth/register'){
+  if(path==='/api/v1/auth/register'||path==='/api/v1/auth/google'){
    state.posts.push({method:request.method(),body:request.postDataJSON()})
    const gate=state.registrationGate;if(gate)await gate.promise
    return json(state.registrationBody,state.registrationStatus,state.registrationStatus===429?{'Retry-After':'1'}:{})
@@ -65,10 +67,11 @@ try{
   result.groups.push('direct signup, reload, same-document Create account, Back/Forward and safe Back to sign in')
  }finally{await f.close()}
 
- for(const config of [{},{optionsStatus:404},{optionsStatus:503},{optionsHTML:true},{options:{email_signup_enabled:false,google_signup_enabled:false}}]){
+ for(const config of [{},{optionsStatus:404}]){
   f=await fixture(config)
   try{
    await signup(f)
+   await f.page.locator('#registration-preview').waitFor()
    const inputs=f.page.locator('#registration-preview input')
    assert.equal(await inputs.count(),6)
    assert.equal(await inputs.evaluateAll(nodes=>nodes.every(n=>n.disabled&&!n.name&&!n.value)),true)
@@ -77,7 +80,7 @@ try{
    assert.equal(await f.page.getByRole('button',{name:'Continue with email',exact:true}).count(),0)
    assert.equal(await f.page.getByLabel('Account appearance',{exact:true}).count(),0)
    assert.equal(await f.page.locator('#registration-preview').evaluate(form=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))),false)
-   assert.equal(f.state.posts.length,0);assert.equal(f.state.optionsCalls,0)
+   assert.equal(f.state.posts.length,0);assert.ok(f.state.optionsCalls>=1)
    await f.page.getByRole('link',{name:'Sign in',exact:true}).click()
    await f.page.getByRole('heading',{name:'Controlled sign in navigation',exact:true}).waitFor()
    assert.equal(f.state.loginDocuments,1)
@@ -85,6 +88,19 @@ try{
   }finally{await f.close()}
  }
 
+ for(const config of [{options:enabled},{options:{email_signup_enabled:false,google_signup_enabled:true}}]){
+  f=await fixture(config)
+  try{await signup(f)
+   if(config.options.google_signup_enabled)await f.page.getByRole('button',{name:'Continue with Google',exact:true}).click()
+   await f.page.getByRole('heading',{name:'Controlled provider navigation',exact:true}).waitFor()
+   assert.equal(f.state.providerDocuments,1);assert.equal(f.state.posts.length,1)
+   assert.deepEqual(f.state.posts[0].body,{})
+   result.groups.push('capability-driven email/Google uses one full-document provider navigation without app credentials')
+  }finally{await f.close()}
+ }
+ for(const config of [{optionsStatus:503},{optionsHTML:true}]){
+  f=await fixture(config);try{await signup(f);await f.page.getByRole('alert').waitFor();assert.equal(await f.page.locator('input[type=password]').count(),0);assert.equal(f.state.posts.length,0);result.groups.push('service/malformed options remain actionable errors, not false disabled capability')}finally{await f.close()}
+ }
  const gate=deferred();f=await fixture({sessionGate:gate})
  try{
   await f.page.goto(origin+'/signup');await f.page.getByText('Checking your session…',{exact:true}).waitFor()
@@ -111,7 +127,7 @@ try{
   await f.page.getByRole('heading',{name:'Start a session',exact:true}).waitFor()
   assert.equal(f.state.optionsCalls,0);assert.equal(new URL(f.page.url()).pathname,'/')
   await f.context.addInitScript(()=>{Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{const c=document.createElement('canvas');c.width=640;c.height=360;c.getContext('2d').fillRect(0,0,640,360);return c.captureStream(5)}})})
-  await f.page.reload();await f.page.getByRole('button',{name:'Start recording',exact:true}).click()
+  await f.page.reload();await prepareRecordingFolder(f.page);await f.page.getByRole('button',{name:'Start recording',exact:true}).click()
   await f.page.getByRole('button',{name:'Pause',exact:true}).waitFor();await f.page.waitForTimeout(1200)
   await f.page.evaluate(()=>{history.pushState(null,'','/signup');dispatchEvent(new PopStateEvent('popstate'))})
   await f.page.waitForFunction(()=>location.pathname==='/')

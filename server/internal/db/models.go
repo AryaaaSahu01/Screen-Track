@@ -167,6 +167,23 @@ type ScreenTrackOwnershipTransfer struct {
 	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
 }
 
+type ScreenTrackProviderLogoutFence struct {
+	Issuer    string             `json:"issuer"`
+	ClientID  string             `json:"client_id"`
+	Kind      string             `json:"kind"`
+	Target    string             `json:"target"`
+	Subject   string             `json:"subject"`
+	IssuedAt  pgtype.Timestamptz `json:"issued_at"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
+type ScreenTrackProviderLogoutReplay struct {
+	Issuer    string             `json:"issuer"`
+	ClientID  string             `json:"client_id"`
+	JtiHash   []byte             `json:"jti_hash"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
 type ScreenTrackRateLimit struct {
 	Bucket    []byte             `json:"bucket"`
 	Hits      int32              `json:"hits"`
@@ -209,11 +226,14 @@ type ScreenTrackReviewerAssignment struct {
 }
 
 type ScreenTrackSession struct {
-	TokenHash     []byte             `json:"token_hash"`
-	AccountID     pgtype.UUID        `json:"account_id"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
-	ElevatedUntil pgtype.Timestamptz `json:"elevated_until"`
+	TokenHash        []byte             `json:"token_hash"`
+	AccountID        pgtype.UUID        `json:"account_id"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
+	ElevatedUntil    pgtype.Timestamptz `json:"elevated_until"`
+	ProviderClient   string             `json:"provider_client"`
+	ProviderSid      string             `json:"provider_sid"`
+	ProviderIssuedAt pgtype.Timestamptz `json:"provider_issued_at"`
 }
 
 type ScreenTrackSigningKeyChallenge struct {

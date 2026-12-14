@@ -1,3 +1,4 @@
+import {installControlledFolder,prepareRecordingFolder} from './support/controlled-folder.mjs'
 import {openLatest,chooseWorkspace} from './support/ui-navigation.mjs'
 import {verifyPlayback} from './support/playback.mjs'
 import {browserExecutable,origin,evidenceURL,ownBrowser} from './support/browser-configuration.mjs'
@@ -25,7 +26,7 @@ await context.route('**/*',route=>{
  const workspace=[personal,other].find(w=>url.pathname==='/api/v1/workspaces/'+w.id)
  return route.fulfill({status:workspace?200:404,json:workspace||{code:'not_found',message:'Controlled API fixture'}})
 })
-await context.addInitScript(()=>{
+await installControlledFolder(context);await context.addInitScript(()=>{
  Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{
   const canvas=document.createElement('canvas');canvas.width=640;canvas.height=360
   const ctx=canvas.getContext('2d');let frame=0
@@ -42,7 +43,7 @@ try{
  await page.goto(origin)
  await page.getByRole('heading',{name:'Start a session'}).waitFor()
  await page.getByLabel('Mode',{exact:true}).selectOption('both')
- await page.getByRole('button',{name:'Start recording',exact:true}).click()
+ await prepareRecordingFolder(page);await page.getByRole('button',{name:'Start recording',exact:true}).click()
  await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
  result.groups.push('gesture controlled stream, one engine started')
  await page.waitForTimeout(2200)
